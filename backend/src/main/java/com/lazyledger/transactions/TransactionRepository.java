@@ -97,4 +97,26 @@ public interface TransactionRepository
                                      where trx.outgoingTransactionId = x.id or trx.incomingTransactionId = x.id)) = 2
             order by o.bookedOn desc, o.id asc""")
     List<Object[]> findTransferCandidates(@Param("userId") UUID userId);
+
+    /** Доходы месяца по категориям, без переводов (REP-001, REP-002). */
+    @Query("""
+            select new com.lazyledger.transactions.CategorySum(t.categoryId, sum(t.amount), count(t))
+            from TransactionEntity t
+            where t.userId = :userId and t.bookedOn between :from and :to and t.amount > 0
+              and not exists (select 1 from TransferEntity tr
+                              where tr.outgoingTransactionId = t.id or tr.incomingTransactionId = t.id)
+            group by t.categoryId""")
+    List<CategorySum> incomeByCategory(@Param("userId") UUID userId, @Param("from") LocalDate from,
+                                       @Param("to") LocalDate to);
+
+    /** Расходы месяца по категориям (суммы отрицательные), без переводов. */
+    @Query("""
+            select new com.lazyledger.transactions.CategorySum(t.categoryId, sum(t.amount), count(t))
+            from TransactionEntity t
+            where t.userId = :userId and t.bookedOn between :from and :to and t.amount < 0
+              and not exists (select 1 from TransferEntity tr
+                              where tr.outgoingTransactionId = t.id or tr.incomingTransactionId = t.id)
+            group by t.categoryId""")
+    List<CategorySum> expenseByCategory(@Param("userId") UUID userId, @Param("from") LocalDate from,
+                                        @Param("to") LocalDate to);
 }

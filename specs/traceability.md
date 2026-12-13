@@ -12,7 +12,7 @@
 | AUTH-002 | Вход, JWT | `POST /auth/login` | `AuthApiTest` | проверено |
 | AUTH-003 | Защита эндпоинтов | все, кроме auth | `SecurityTest` | проверено |
 | AUTH-004 | Текущий пользователь | `GET /auth/me` | `AuthApiTest` | проверено |
-| AUTH-005 | Изоляция данных | все ресурсы | `TenantIsolationTest` | проверено для счетов, категорий, правил, импортов, операций и переводов (в классах `ImportApiTest`, `TransactionCategoryApiTest`, `TransferApiTest` и др.); бюджеты и отчёты по мере реализации |
+| AUTH-005 | Изоляция данных | все ресурсы | `TenantIsolationTest` | проверено для счетов, категорий, правил, импортов, операций и переводов (в классах `ImportApiTest`, `TransactionCategoryApiTest`, `TransferApiTest` и др.); бюджетов и отчётов (`BudgetApiTest`, `ReportApiTest`); UI по мере реализации |
 | ACC-001 | Создание счёта | `POST /accounts` | `AccountApiTest` | проверено |
 | ACC-002 | Список счетов | `GET /accounts` | `AccountApiTest` | проверено |
 | ACC-003 | Переименование | `PATCH /accounts/{id}` | `AccountApiTest` | проверено |
@@ -32,7 +32,7 @@
 | TRF-001 | Предложения пар | `GET /transfers/suggestions` | `TransferSuggestionTest` | проверено |
 | TRF-002 | Создание перевода | `POST /transfers` | `TransferApiTest` | проверено |
 | TRF-003 | Список и удаление переводов | `GET /transfers`, `DELETE /transfers/{id}` | `TransferApiTest` | проверено |
-| TRF-004 | Переводы вне отчётов | `GET /reports/monthly`, `GET /budgets/{month}` | `ReportApiTest`, `BudgetApiTest` | спека |
+| TRF-004 | Переводы вне отчётов | `GET /reports/monthly`, `GET /budgets/{month}` | `ReportApiTest`, `BudgetApiTest` | проверено |
 | IMP-001 | Загрузка файла | `POST /imports` | `ImportApiTest` | проверено |
 | IMP-002 | Валидация формата | `POST /imports` | `CsvParserTest`, `ImportValidationApiTest` | проверено |
 | IMP-003 | Список ошибок, атомарность | `POST /imports` | `ImportValidationApiTest` | проверено |
@@ -40,14 +40,14 @@
 | IMP-005 | Отчёт об импорте | `POST /imports` | `ImportApiTest` | проверено |
 | IMP-006 | История импортов | `GET /imports`, `GET /imports/{id}` | `ImportApiTest` | проверено |
 | IMP-007 | Параллельные загрузки | `POST /imports` | `ImportConcurrencyTest` | проверено |
-| BUD-001 | Задать бюджет | `PUT /budgets/{month}/{categoryId}` | `BudgetApiTest` | спека |
-| BUD-002 | Удалить бюджет | `DELETE /budgets/{month}/{categoryId}` | `BudgetApiTest` | спека |
-| BUD-003 | Бюджет за месяц, факт | `GET /budgets/{month}` | `BudgetApiTest` | спека |
-| REP-001 | Итоги месяца | `GET /reports/monthly` | `ReportApiTest` | спека |
-| REP-002 | Разбивка по категориям | `GET /reports/monthly` | `ReportApiTest` | спека |
-| REP-003 | Сравнение с бюджетом | `GET /reports/monthly` | `ReportApiTest` | спека |
-| REP-004 | Валидация параметров | `GET /reports/monthly` | `ReportApiTest` | спека |
-| REP-005 | Точность сумм | `GET /reports/monthly` | `ReportPrecisionTest` | спека |
+| BUD-001 | Задать бюджет | `PUT /budgets/{month}/{categoryId}` | `BudgetApiTest` | проверено |
+| BUD-002 | Удалить бюджет | `DELETE /budgets/{month}/{categoryId}` | `BudgetApiTest` | проверено |
+| BUD-003 | Бюджет за месяц, факт | `GET /budgets/{month}` | `BudgetApiTest` | проверено |
+| REP-001 | Итоги месяца | `GET /reports/monthly` | `ReportApiTest` | проверено |
+| REP-002 | Разбивка по категориям | `GET /reports/monthly` | `ReportApiTest` | проверено |
+| REP-003 | Сравнение с бюджетом | `GET /reports/monthly` | `ReportApiTest` | проверено |
+| REP-004 | Валидация параметров | `GET /reports/monthly` | `ReportApiTest` | проверено |
+| REP-005 | Точность сумм | `GET /reports/monthly` | `ReportPrecisionTest` | проверено |
 | NFR-001 | Argon2id-хэши паролей | `POST /auth/register` | `AuthApiTest` | проверено |
 | NFR-002 | Токен на всех эндпоинтах | все | `SecurityTest` | проверено |
 | NFR-003 | Импорт 50 000 строк за 10 с | `POST /imports` | `ImportPerformanceTest` | проверено |
