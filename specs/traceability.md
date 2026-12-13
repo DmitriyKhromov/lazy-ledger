@@ -12,7 +12,7 @@
 | AUTH-002 | Вход, JWT | `POST /auth/login` | `AuthApiTest` | проверено |
 | AUTH-003 | Защита эндпоинтов | все, кроме auth | `SecurityTest` | проверено |
 | AUTH-004 | Текущий пользователь | `GET /auth/me` | `AuthApiTest` | проверено |
-| AUTH-005 | Изоляция данных | все ресурсы | `TenantIsolationTest` | проверено для счетов, категорий, правил; остальные ресурсы по мере реализации |
+| AUTH-005 | Изоляция данных | все ресурсы | `TenantIsolationTest` | проверено для счетов, категорий, правил, импортов, операций и переводов (в классах `ImportApiTest`, `TransactionCategoryApiTest`, `TransferApiTest` и др.); бюджеты и отчёты по мере реализации |
 | ACC-001 | Создание счёта | `POST /accounts` | `AccountApiTest` | проверено |
 | ACC-002 | Список счетов | `GET /accounts` | `AccountApiTest` | проверено |
 | ACC-003 | Переименование | `PATCH /accounts/{id}` | `AccountApiTest` | проверено |
@@ -24,22 +24,22 @@
 | RUL-001 | Создание правила | `POST /rules` | `RuleApiTest` | проверено |
 | RUL-002 | Список, изменение, удаление правил | `GET/PATCH/DELETE /rules` | `RuleApiTest` | проверено |
 | RUL-003 | Порядок правил | `PUT /rules/order` | `RuleApiTest` | проверено |
-| RUL-004 | Правила при импорте | `POST /imports` | `RuleMatchingTest`, `ImportApiTest` | спека |
+| RUL-004 | Правила при импорте | `POST /imports` | `RuleMatchingTest`, `ImportApiTest` | проверено |
 | RUL-005 | Применение правил к существующим | `POST /rules/apply` | `RuleApplyTest` (также покрывает сопоставление из RUL-004) | проверено |
-| TRX-001 | Список операций, фильтры, пагинация | `GET /transactions` | `TransactionListApiTest` | спека |
-| TRX-002 | Смена категории | `PATCH /transactions/{id}` | `TransactionCategoryApiTest` | спека |
-| TRX-003 | Массовая смена категории | `POST /transactions/categorize` | `TransactionCategoryApiTest` | спека |
-| TRF-001 | Предложения пар | `GET /transfers/suggestions` | `TransferSuggestionTest` | спека |
-| TRF-002 | Создание перевода | `POST /transfers` | `TransferApiTest` | спека |
-| TRF-003 | Список и удаление переводов | `GET /transfers`, `DELETE /transfers/{id}` | `TransferApiTest` | спека |
+| TRX-001 | Список операций, фильтры, пагинация | `GET /transactions` | `TransactionListApiTest` | проверено |
+| TRX-002 | Смена категории | `PATCH /transactions/{id}` | `TransactionCategoryApiTest` | проверено |
+| TRX-003 | Массовая смена категории | `POST /transactions/categorize` | `TransactionCategoryApiTest` | проверено |
+| TRF-001 | Предложения пар | `GET /transfers/suggestions` | `TransferSuggestionTest` | проверено |
+| TRF-002 | Создание перевода | `POST /transfers` | `TransferApiTest` | проверено |
+| TRF-003 | Список и удаление переводов | `GET /transfers`, `DELETE /transfers/{id}` | `TransferApiTest` | проверено |
 | TRF-004 | Переводы вне отчётов | `GET /reports/monthly`, `GET /budgets/{month}` | `ReportApiTest`, `BudgetApiTest` | спека |
-| IMP-001 | Загрузка файла | `POST /imports` | `ImportApiTest` | спека |
-| IMP-002 | Валидация формата | `POST /imports` | `CsvParserTest`, `ImportValidationApiTest` | спека |
-| IMP-003 | Список ошибок, атомарность | `POST /imports` | `ImportValidationApiTest` | спека |
-| IMP-004 | Дедупликация по количеству | `POST /imports` | `ImportDedupTest` | спека |
-| IMP-005 | Отчёт об импорте | `POST /imports` | `ImportApiTest` | спека |
-| IMP-006 | История импортов | `GET /imports`, `GET /imports/{id}` | `ImportApiTest` | спека |
-| IMP-007 | Параллельные загрузки | `POST /imports` | `ImportConcurrencyTest` | спека |
+| IMP-001 | Загрузка файла | `POST /imports` | `ImportApiTest` | проверено |
+| IMP-002 | Валидация формата | `POST /imports` | `CsvParserTest`, `ImportValidationApiTest` | проверено |
+| IMP-003 | Список ошибок, атомарность | `POST /imports` | `ImportValidationApiTest` | проверено |
+| IMP-004 | Дедупликация по количеству | `POST /imports` | `ImportDedupTest` | проверено |
+| IMP-005 | Отчёт об импорте | `POST /imports` | `ImportApiTest` | проверено |
+| IMP-006 | История импортов | `GET /imports`, `GET /imports/{id}` | `ImportApiTest` | проверено |
+| IMP-007 | Параллельные загрузки | `POST /imports` | `ImportConcurrencyTest` | проверено |
 | BUD-001 | Задать бюджет | `PUT /budgets/{month}/{categoryId}` | `BudgetApiTest` | спека |
 | BUD-002 | Удалить бюджет | `DELETE /budgets/{month}/{categoryId}` | `BudgetApiTest` | спека |
 | BUD-003 | Бюджет за месяц, факт | `GET /budgets/{month}` | `BudgetApiTest` | спека |
@@ -50,10 +50,10 @@
 | REP-005 | Точность сумм | `GET /reports/monthly` | `ReportPrecisionTest` | спека |
 | NFR-001 | Argon2id-хэши паролей | `POST /auth/register` | `AuthApiTest` | проверено |
 | NFR-002 | Токен на всех эндпоинтах | все | `SecurityTest` | проверено |
-| NFR-003 | Импорт 50 000 строк за 10 с | `POST /imports` | `ImportPerformanceTest` | спека |
-| NFR-004 | Лимиты размера и строк | `POST /imports` | `ImportValidationApiTest` | спека |
+| NFR-003 | Импорт 50 000 строк за 10 с | `POST /imports` | `ImportPerformanceTest` | проверено |
+| NFR-004 | Лимиты размера и строк | `POST /imports` | `ImportValidationApiTest` | проверено |
 | NFR-005 | Схема БД совпадает с миграциями | нет | `SchemaMigrationTest` (применение миграций на чистой БД и сверка таблиц; совпадение с сущностями проверяет `ddl-auto=validate`) | проверено |
-| NFR-006 | Серверная пагинация | `GET /transactions` | `TransactionListApiTest` | спека |
+| NFR-006 | Серверная пагинация | `GET /transactions` | `TransactionListApiTest` | проверено |
 | NFR-007 | Запуск `docker compose up` | нет | ручная проверка: db, backend, frontend поднимаются, `/api/actuator/health` отвечает UP, миграция V1 применена | проверено |
 | NFR-008 | Каждый критерий приёмки покрыт тестом | нет | этот документ, ревью | спека |
 

@@ -88,6 +88,11 @@ public class AccountService {
         return accounts.findByIdAndUserId(id, userId).orElseThrow(ApiException::notFound);
     }
 
+    /** Счёт пользователя с блокировкой строки до конца транзакции (импорт, IMP-007) или 404. */
+    public AccountEntity findForUpdate(UUID userId, UUID id) {
+        return accounts.findForUpdate(id, userId).orElseThrow(ApiException::notFound);
+    }
+
     private static String validName(NameRequest request) {
         Fields f = new Fields();
         String name = f.text("name", request.name(), 100);

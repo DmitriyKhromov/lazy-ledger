@@ -149,6 +149,28 @@ public class RuleService {
         return new ApplyRulesResult(total);
     }
 
+    /**
+     * RUL-004. Применяет правила к операциям только что созданного импорта (остальные операции не затрагиваются).
+     * Возвращает число операций, получивших категорию.
+     */
+    public int applyToImport(UUID userId, UUID importId) {
+        List<RuleEntity> ordered = rules.findAllOrdered(userId);
+        if (ordered.isEmpty()) {
+            return 0;
+        }
+        Map<UUID, CategoryEntity> categoryById = categories.findByUserId(userId).stream()
+                .collect(Collectors.toMap(CategoryEntity::getId, Function.identity()));
+        int total = 0;
+        for (RuleEntity rule : ordered) {
+            CategoryEntity category = categoryById.get(rule.getCategoryId());
+            String pattern = escapeLike(rule.getPattern());
+            total += category.getType() == CategoryType.INCOME
+                    ? transactions.applyIncomeRuleToImport(importId, pattern, category.getId())
+                    : transactions.applyExpenseRuleToImport(importId, pattern, category.getId());
+        }
+        return total;
+    }
+
     static String escapeLike(String raw) {
         return raw.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }

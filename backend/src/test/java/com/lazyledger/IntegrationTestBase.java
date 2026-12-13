@@ -118,7 +118,29 @@ public abstract class IntegrationTestBase {
                 body("pattern", pattern, "categoryId", categoryId.toString())), "$.id"));
     }
 
-    // ---- Прямая вставка данных (операции создаются только импортом, которого пока нет) ------
+    // ---- Импорт ------------------------------------------------------------------------------
+
+    protected ResultActions importCsv(TestUser user, UUID accountId, String content) throws Exception {
+        return importBytes(user, accountId, content.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    protected ResultActions importBytes(TestUser user, UUID accountId, byte[] content) throws Exception {
+        var file = new org.springframework.mock.web.MockMultipartFile("file", "statement.csv", "text/csv", content);
+        var request = MockMvcRequestBuilders.multipart("/api/imports").file(file)
+                .header("Authorization", "Bearer " + user.token());
+        if (accountId != null) {
+            request.param("accountId", accountId.toString());
+        }
+        return mvc.perform(request);
+    }
+
+    protected static final String HEADER = "date;amount;description\n";
+
+    protected long countTransactions(UUID accountId) {
+        return jdbc.queryForObject("select count(*) from transactions where account_id = ?", Long.class, accountId);
+    }
+
+    // ---- Прямая вставка данных ---------------------------------------------------------------
 
     protected UUID insertImport(TestUser user, UUID accountId, int rows) {
         return jdbc.queryForObject("""

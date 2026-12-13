@@ -25,6 +25,8 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     /** Ограничение БД, нарушение которого означает гонку проверки уникальности. */
     private static final Map<String, String[]> CONSTRAINTS = Map.of(
+            "transfers_outgoing_uk", new String[] {"TRANSACTION_ALREADY_IN_TRANSFER", "Операция уже состоит в переводе"},
+            "transfers_incoming_uk", new String[] {"TRANSACTION_ALREADY_IN_TRANSFER", "Операция уже состоит в переводе"},
             "users_email_uk", new String[] {"EMAIL_ALREADY_EXISTS", "Пользователь с таким email уже существует"},
             "accounts_user_name_uk", new String[] {"ACCOUNT_NAME_TAKEN", "Счёт с таким названием уже существует"},
             "categories_user_name_uk", new String[] {"CATEGORY_NAME_TAKEN", "Категория с таким названием уже существует"});
@@ -93,6 +95,9 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         pd.setProperty("code", code);
         if (e != null && !e.errors().isEmpty()) {
             pd.setProperty("errors", e.errors());
+        }
+        if (e != null) {
+            e.extras().forEach(pd::setProperty);
         }
         return ResponseEntity.status(status).body(pd);
     }
