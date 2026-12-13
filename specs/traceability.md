@@ -1,0 +1,97 @@
+# Матрица трассировки
+
+Связывает требования из спецификаций с эндпоинтами и автоматическими тестами. Колонка «Тест» это план: имя тестового класса (бэкенд, JUnit + Testcontainers) или файла (фронтенд, Vitest + Testing Library). При реализации класс должен содержать тест на каждый критерий приёмки; ID требования указывается в аннотации `@DisplayName("IMP-004: ...")` или в названии теста.
+
+Статусы: `спека` (описано, не реализовано), `реализовано`, `проверено` (тесты зелёные).
+
+## Бэкенд
+
+| ID | Требование | Эндпоинт | Тест | Статус |
+|---|---|---|---|---|
+| AUTH-001 | Регистрация | `POST /auth/register` | `AuthApiTest` | спека |
+| AUTH-002 | Вход, JWT | `POST /auth/login` | `AuthApiTest` | спека |
+| AUTH-003 | Защита эндпоинтов | все, кроме auth | `SecurityTest` | спека |
+| AUTH-004 | Текущий пользователь | `GET /auth/me` | `AuthApiTest` | спека |
+| AUTH-005 | Изоляция данных | все ресурсы | `TenantIsolationTest` | спека |
+| ACC-001 | Создание счёта | `POST /accounts` | `AccountApiTest` | спека |
+| ACC-002 | Список счетов | `GET /accounts` | `AccountApiTest` | спека |
+| ACC-003 | Переименование | `PATCH /accounts/{id}` | `AccountApiTest` | спека |
+| ACC-004 | Удаление счёта и каскад переводов | `DELETE /accounts/{id}` | `AccountApiTest`, `AccountDeleteTransferTest` | спека |
+| CAT-001 | Создание категории | `POST /categories` | `CategoryApiTest` | спека |
+| CAT-002 | Список категорий | `GET /categories` | `CategoryApiTest` | спека |
+| CAT-003 | Переименование категории | `PATCH /categories/{id}` | `CategoryApiTest` | спека |
+| CAT-004 | Удаление категории, каскады | `DELETE /categories/{id}` | `CategoryApiTest` | спека |
+| RUL-001 | Создание правила | `POST /rules` | `RuleApiTest` | спека |
+| RUL-002 | Список, изменение, удаление правил | `GET/PATCH/DELETE /rules` | `RuleApiTest` | спека |
+| RUL-003 | Порядок правил | `PUT /rules/order` | `RuleApiTest` | спека |
+| RUL-004 | Правила при импорте | `POST /imports` | `RuleMatchingTest`, `ImportApiTest` | спека |
+| RUL-005 | Применение правил к существующим | `POST /rules/apply` | `RuleApplyTest` | спека |
+| TRX-001 | Список операций, фильтры, пагинация | `GET /transactions` | `TransactionListApiTest` | спека |
+| TRX-002 | Смена категории | `PATCH /transactions/{id}` | `TransactionCategoryApiTest` | спека |
+| TRX-003 | Массовая смена категории | `POST /transactions/categorize` | `TransactionCategoryApiTest` | спека |
+| TRF-001 | Предложения пар | `GET /transfers/suggestions` | `TransferSuggestionTest` | спека |
+| TRF-002 | Создание перевода | `POST /transfers` | `TransferApiTest` | спека |
+| TRF-003 | Список и удаление переводов | `GET /transfers`, `DELETE /transfers/{id}` | `TransferApiTest` | спека |
+| TRF-004 | Переводы вне отчётов | `GET /reports/monthly`, `GET /budgets/{month}` | `ReportApiTest`, `BudgetApiTest` | спека |
+| IMP-001 | Загрузка файла | `POST /imports` | `ImportApiTest` | спека |
+| IMP-002 | Валидация формата | `POST /imports` | `CsvParserTest`, `ImportValidationApiTest` | спека |
+| IMP-003 | Список ошибок, атомарность | `POST /imports` | `ImportValidationApiTest` | спека |
+| IMP-004 | Дедупликация по количеству | `POST /imports` | `ImportDedupTest` | спека |
+| IMP-005 | Отчёт об импорте | `POST /imports` | `ImportApiTest` | спека |
+| IMP-006 | История импортов | `GET /imports`, `GET /imports/{id}` | `ImportApiTest` | спека |
+| IMP-007 | Параллельные загрузки | `POST /imports` | `ImportConcurrencyTest` | спека |
+| BUD-001 | Задать бюджет | `PUT /budgets/{month}/{categoryId}` | `BudgetApiTest` | спека |
+| BUD-002 | Удалить бюджет | `DELETE /budgets/{month}/{categoryId}` | `BudgetApiTest` | спека |
+| BUD-003 | Бюджет за месяц, факт | `GET /budgets/{month}` | `BudgetApiTest` | спека |
+| REP-001 | Итоги месяца | `GET /reports/monthly` | `ReportApiTest` | спека |
+| REP-002 | Разбивка по категориям | `GET /reports/monthly` | `ReportApiTest` | спека |
+| REP-003 | Сравнение с бюджетом | `GET /reports/monthly` | `ReportApiTest` | спека |
+| REP-004 | Валидация параметров | `GET /reports/monthly` | `ReportApiTest` | спека |
+| REP-005 | Точность сумм | `GET /reports/monthly` | `ReportPrecisionTest` | спека |
+| NFR-001 | Argon2id-хэши паролей | `POST /auth/register` | `AuthApiTest` | спека |
+| NFR-002 | Токен на всех эндпоинтах | все | `SecurityTest` | спека |
+| NFR-003 | Импорт 50 000 строк за 10 с | `POST /imports` | `ImportPerformanceTest` | спека |
+| NFR-004 | Лимиты размера и строк | `POST /imports` | `ImportValidationApiTest` | спека |
+| NFR-005 | Схема БД совпадает с миграциями | нет | `SchemaMigrationTest` (применение миграций на чистой БД и сверка таблиц) | спека |
+| NFR-006 | Серверная пагинация | `GET /transactions` | `TransactionListApiTest` | спека |
+| NFR-007 | Запуск `docker compose up` | нет | ручная проверка, `scripts/smoke.sh` | спека |
+| NFR-008 | Каждый критерий приёмки покрыт тестом | нет | этот документ, ревью | спека |
+
+## Фронтенд
+
+| ID | Требование | Экран | Тест | Статус |
+|---|---|---|---|---|
+| UI-001 | Вход и регистрация | `/login`, `/register` | `LoginPage.test.tsx` | спека |
+| UI-002 | Счета | `/accounts` | `AccountsPage.test.tsx` | спека |
+| UI-003 | Категории и правила | `/categories` | `CategoriesPage.test.tsx`, `RulesTab.test.tsx` | спека |
+| UI-004 | Импорт | `/import` | `ImportPage.test.tsx` | спека |
+| UI-005 | Операции | `/transactions` | `TransactionsPage.test.tsx` | спека |
+| UI-006 | Бюджет | `/budget` | `BudgetPage.test.tsx` | спека |
+| UI-007 | Отчёт за месяц | `/report` | `ReportPage.test.tsx` | спека |
+
+## Контрактные проверки
+
+| Что проверяется | Как |
+|---|---|
+| `openapi.yaml` синтаксически и семантически валиден | `npx @redocly/cli lint specs/api/openapi.yaml` в CI |
+| Ответы бэкенда соответствуют схеме | Контрактный тест (например, валидация ответов интеграционных тестов по `openapi.yaml`) |
+| TypeScript-клиент соответствует контракту | Генерация клиента из `openapi.yaml`, сборка фронтенда в CI |
+
+## Коды ошибок и источники
+
+| Код | HTTP | Требование |
+|---|---|---|
+| `VALIDATION_ERROR` | 400 | все |
+| `UNAUTHORIZED`, `INVALID_CREDENTIALS` | 401 | AUTH-002, AUTH-003 |
+| `NOT_FOUND` | 404 | AUTH-005 и все ресурсы |
+| `EMAIL_ALREADY_EXISTS` | 409 | AUTH-001 |
+| `ACCOUNT_NAME_TAKEN` | 409 | ACC-001, ACC-003 |
+| `CATEGORY_NAME_TAKEN` | 409 | CAT-001, CAT-003 |
+| `CATEGORY_TYPE_MISMATCH` | 409 | TRX-002, TRX-003 |
+| `TRANSACTION_IS_TRANSFER` | 409 | TRX-002 |
+| `TRANSACTION_ALREADY_IN_TRANSFER` | 409 | TRF-002 |
+| `BUDGET_CATEGORY_NOT_EXPENSE` | 409 | BUD-001 |
+| `INVALID_RULE_ORDER` | 400 | RUL-003 |
+| `INVALID_TRANSFER` | 400 | TRF-002 |
+| `IMPORT_VALIDATION_FAILED` | 400 | IMP-002, IMP-003 |
+| `FILE_TOO_LARGE` | 413 | IMP-002, NFR-004 |

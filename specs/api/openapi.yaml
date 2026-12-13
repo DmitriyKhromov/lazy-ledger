@@ -1,0 +1,1008 @@
+openapi: 3.0.3
+info:
+  title: Личные финансы (lazy-ledger) API
+  version: 1.0.0
+  description: |
+    REST-контракт приложения. Источник истины для бэкенда и сгенерированного клиента.
+    Все эндпоинты, кроме `/auth/register` и `/auth/login`, требуют JWT (`Authorization: Bearer ...`).
+    Суммы передаются строками с двумя знаками после точки (`"-180.00"`).
+    Ошибки возвращаются в формате RFC 7807 (`application/problem+json`).
+servers:
+  - url: /api
+security:
+  - bearerAuth: []
+tags:
+  - name: auth
+  - name: accounts
+  - name: categories
+  - name: rules
+  - name: transactions
+  - name: transfers
+  - name: imports
+  - name: budgets
+  - name: reports
+
+paths:
+  /auth/register:
+    post:
+      tags: [auth]
+      operationId: register
+      summary: Регистрация (AUTH-001)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterRequest' }
+      responses:
+        '201':
+          description: Пользователь создан
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /auth/login:
+    post:
+      tags: [auth]
+      operationId: login
+      summary: Вход (AUTH-002)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200':
+          description: Токен доступа
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TokenResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /auth/me:
+    get:
+      tags: [auth]
+      operationId: getMe
+      summary: Текущий пользователь (AUTH-004)
+      responses:
+        '200':
+          description: Пользователь
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /accounts:
+    get:
+      tags: [accounts]
+      operationId: listAccounts
+      summary: Список счетов (ACC-002)
+      responses:
+        '200':
+          description: Счета, сортировка по имени
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Account' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [accounts]
+      operationId: createAccount
+      summary: Создать счёт (ACC-001)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NameRequest' }
+      responses:
+        '201':
+          description: Счёт создан
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Account' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /accounts/{accountId}:
+    parameters:
+      - $ref: '#/components/parameters/AccountId'
+    get:
+      tags: [accounts]
+      operationId: getAccount
+      summary: Получить счёт
+      responses:
+        '200':
+          description: Счёт
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Account' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [accounts]
+      operationId: renameAccount
+      summary: Переименовать счёт (ACC-003)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NameRequest' }
+      responses:
+        '200':
+          description: Счёт обновлён
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Account' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      tags: [accounts]
+      operationId: deleteAccount
+      summary: Удалить счёт вместе с операциями (ACC-004)
+      responses:
+        '204': { description: Удалён }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /categories:
+    get:
+      tags: [categories]
+      operationId: listCategories
+      summary: Список категорий (CAT-002)
+      parameters:
+        - name: type
+          in: query
+          required: false
+          schema: { $ref: '#/components/schemas/CategoryType' }
+      responses:
+        '200':
+          description: Категории
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Category' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [categories]
+      operationId: createCategory
+      summary: Создать категорию (CAT-001)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateCategoryRequest' }
+      responses:
+        '201':
+          description: Категория создана
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Category' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /categories/{categoryId}:
+    parameters:
+      - $ref: '#/components/parameters/CategoryId'
+    patch:
+      tags: [categories]
+      operationId: renameCategory
+      summary: Переименовать категорию (CAT-003)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NameRequest' }
+      responses:
+        '200':
+          description: Категория обновлена
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Category' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      tags: [categories]
+      operationId: deleteCategory
+      summary: Удалить категорию (CAT-004)
+      responses:
+        '204': { description: Удалена }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /rules:
+    get:
+      tags: [rules]
+      operationId: listRules
+      summary: Список правил по приоритету (RUL-002)
+      responses:
+        '200':
+          description: Правила
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Rule' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [rules]
+      operationId: createRule
+      summary: Создать правило (RUL-001)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateRuleRequest' }
+      responses:
+        '201':
+          description: Правило создано
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Rule' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /rules/order:
+    put:
+      tags: [rules]
+      operationId: reorderRules
+      summary: Изменить порядок правил (RUL-003)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReorderRulesRequest' }
+      responses:
+        '200':
+          description: Правила в новом порядке
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Rule' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /rules/apply:
+    post:
+      tags: [rules]
+      operationId: applyRules
+      summary: Применить правила к неразнесённым операциям (RUL-005)
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ApplyRulesRequest' }
+      responses:
+        '200':
+          description: Результат
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApplyRulesResult' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /rules/{ruleId}:
+    parameters:
+      - name: ruleId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    patch:
+      tags: [rules]
+      operationId: updateRule
+      summary: Изменить правило (RUL-002)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateRuleRequest' }
+      responses:
+        '200':
+          description: Правило обновлено
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Rule' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [rules]
+      operationId: deleteRule
+      summary: Удалить правило (RUL-002)
+      responses:
+        '204': { description: Удалено }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /transactions:
+    get:
+      tags: [transactions]
+      operationId: listTransactions
+      summary: Список операций (TRX-001)
+      parameters:
+        - { name: accountId, in: query, schema: { type: string, format: uuid } }
+        - { name: categoryId, in: query, schema: { type: string, format: uuid } }
+        - name: uncategorized
+          in: query
+          description: true возвращает операции без категории, не являющиеся переводами
+          schema: { type: boolean }
+        - name: type
+          in: query
+          description: INCOME (сумма больше нуля) или EXPENSE (меньше нуля)
+          schema: { $ref: '#/components/schemas/CategoryType' }
+        - name: transfer
+          in: query
+          description: true только переводы, false только не переводы
+          schema: { type: boolean }
+        - { name: from, in: query, description: Включительно, schema: { type: string, format: date } }
+        - { name: to, in: query, description: Включительно, schema: { type: string, format: date } }
+        - { name: q, in: query, description: Подстрока описания без учёта регистра, schema: { type: string, maxLength: 200 } }
+        - { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - name: sort
+          in: query
+          description: 'Формат `<поле>,<asc|desc>`; поля bookedOn, amount, description'
+          schema: { type: string, default: 'bookedOn,desc', pattern: '^(bookedOn|amount|description),(asc|desc)$' }
+      responses:
+        '200':
+          description: Страница операций
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TransactionPage' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /transactions/categorize:
+    post:
+      tags: [transactions]
+      operationId: categorizeTransactions
+      summary: Массовая смена категории (TRX-003)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CategorizeRequest' }
+      responses:
+        '200':
+          description: Результат
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CategorizeResult' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /transactions/{transactionId}:
+    parameters:
+      - name: transactionId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    patch:
+      tags: [transactions]
+      operationId: setTransactionCategory
+      summary: Сменить категорию операции (TRX-002)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetCategoryRequest' }
+      responses:
+        '200':
+          description: Операция обновлена
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Transaction' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /transfers:
+    get:
+      tags: [transfers]
+      operationId: listTransfers
+      summary: Список переводов (TRF-003)
+      responses:
+        '200':
+          description: Переводы
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Transfer' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [transfers]
+      operationId: createTransfer
+      summary: Создать перевод (TRF-002)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateTransferRequest' }
+      responses:
+        '201':
+          description: Перевод создан
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Transfer' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /transfers/suggestions:
+    get:
+      tags: [transfers]
+      operationId: listTransferSuggestions
+      summary: Предложения пар для перевода (TRF-001)
+      responses:
+        '200':
+          description: Кандидаты
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/TransferSuggestion' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /transfers/{transferId}:
+    parameters:
+      - name: transferId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    delete:
+      tags: [transfers]
+      operationId: deleteTransfer
+      summary: Снять отметку перевода (TRF-003)
+      responses:
+        '204': { description: Удалён }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /imports:
+    get:
+      tags: [imports]
+      operationId: listImports
+      summary: История импортов (IMP-006)
+      parameters:
+        - { name: accountId, in: query, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Импорты, последние первыми
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Import' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [imports]
+      operationId: createImport
+      summary: Загрузить выписку CSV (IMP-001..IMP-005)
+      description: |
+        Формат файла: UTF-8, первая строка `date;amount;description`, далее `YYYY-MM-DD;сумма;описание`.
+        Файл валидируется целиком, при ошибках не создаётся ничего.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [accountId, file]
+              properties:
+                accountId: { type: string, format: uuid }
+                file: { type: string, format: binary }
+      responses:
+        '201':
+          description: Импорт выполнен
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Import' }
+        '400':
+          description: >-
+            Ошибка запроса. Для code=IMPORT_VALIDATION_FAILED в теле есть importErrors;
+            для прочих ошибок формат обычный.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ImportProblem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413':
+          description: Файл больше 5 МБ (code=FILE_TOO_LARGE)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /imports/{importId}:
+    parameters:
+      - name: importId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [imports]
+      operationId: getImport
+      summary: Получить импорт (IMP-006)
+      responses:
+        '200':
+          description: Импорт
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Import' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /budgets/{month}:
+    parameters:
+      - $ref: '#/components/parameters/Month'
+    get:
+      tags: [budgets]
+      operationId: getBudget
+      summary: Бюджет за месяц (BUD-003)
+      responses:
+        '200':
+          description: Бюджет
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MonthBudget' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /budgets/{month}/{categoryId}:
+    parameters:
+      - $ref: '#/components/parameters/Month'
+      - $ref: '#/components/parameters/CategoryId'
+    put:
+      tags: [budgets]
+      operationId: setBudget
+      summary: Задать или изменить бюджет категории (BUD-001)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetBudgetRequest' }
+      responses:
+        '200':
+          description: Строка бюджета
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BudgetItem' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      tags: [budgets]
+      operationId: deleteBudget
+      summary: Удалить бюджет категории (BUD-002)
+      responses:
+        '204': { description: Удалён }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /reports/monthly:
+    get:
+      tags: [reports]
+      operationId: getMonthlyReport
+      summary: Отчёт за месяц (REP-001..REP-005)
+      parameters:
+        - name: month
+          in: query
+          required: true
+          schema: { $ref: '#/components/schemas/Month' }
+      responses:
+        '200':
+          description: Отчёт
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MonthlyReport' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    AccountId:
+      name: accountId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    CategoryId:
+      name: categoryId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    Month:
+      name: month
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Month' }
+
+  responses:
+    ValidationError:
+      description: Ошибка валидации (code=VALIDATION_ERROR и прочие 400-коды)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Unauthorized:
+      description: Нет или неверный токен (UNAUTHORIZED); неверные учётные данные (INVALID_CREDENTIALS)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NotFound:
+      description: Объект не найден или принадлежит другому пользователю (NOT_FOUND)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Conflict:
+      description: >-
+        Конфликт состояния. Коды: EMAIL_ALREADY_EXISTS, ACCOUNT_NAME_TAKEN, CATEGORY_NAME_TAKEN,
+        CATEGORY_TYPE_MISMATCH, TRANSACTION_IS_TRANSFER, TRANSACTION_ALREADY_IN_TRANSFER,
+        BUDGET_CATEGORY_NOT_EXPENSE
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+
+  schemas:
+    Decimal:
+      type: string
+      description: Сумма со знаком, ровно два знака после точки
+      pattern: '^-?\d+\.\d{2}$'
+      example: '-180.00'
+    Percent:
+      type: string
+      description: Процент, два знака после точки
+      pattern: '^-?\d+\.\d{2}$'
+      example: '89.00'
+    Month:
+      type: string
+      description: Календарный месяц
+      pattern: '^\d{4}-(0[1-9]|1[0-2])$'
+      example: '2026-09'
+    CategoryType:
+      type: string
+      enum: [INCOME, EXPENSE]
+
+    Problem:
+      type: object
+      description: RFC 7807
+      required: [type, title, status, code]
+      properties:
+        type: { type: string, example: 'about:blank' }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        code:
+          type: string
+          description: >-
+            Машиночитаемый код: VALIDATION_ERROR, UNAUTHORIZED, INVALID_CREDENTIALS, NOT_FOUND,
+            INVALID_RULE_ORDER, INVALID_TRANSFER, FILE_TOO_LARGE, IMPORT_VALIDATION_FAILED и коды 409
+        errors:
+          type: array
+          description: Ошибки полей для VALIDATION_ERROR
+          items: { $ref: '#/components/schemas/FieldError' }
+    FieldError:
+      type: object
+      required: [field, message]
+      properties:
+        field: { type: string }
+        message: { type: string }
+    ImportProblem:
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          properties:
+            totalErrors: { type: integer, description: Полное число ошибок формата }
+            importErrors:
+              type: array
+              maxItems: 100
+              items: { $ref: '#/components/schemas/ImportError' }
+    ImportError:
+      type: object
+      required: [line, code, message]
+      properties:
+        line: { type: integer, minimum: 1, description: 'Номер строки файла (первая строка имеет номер 1)' }
+        code:
+          type: string
+          enum:
+            - INVALID_ENCODING
+            - INVALID_HEADER
+            - EMPTY_FILE
+            - TOO_MANY_ROWS
+            - INVALID_ROW
+            - INVALID_DATE
+            - INVALID_AMOUNT
+            - ZERO_AMOUNT
+            - INVALID_DESCRIPTION
+        message: { type: string }
+
+    RegisterRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email, maxLength: 254 }
+        password: { type: string, minLength: 8, maxLength: 128 }
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string }
+        password: { type: string }
+    TokenResponse:
+      type: object
+      required: [accessToken, tokenType, expiresIn]
+      properties:
+        accessToken: { type: string }
+        tokenType: { type: string, enum: [Bearer] }
+        expiresIn: { type: integer, description: Секунды, example: 43200 }
+    User:
+      type: object
+      required: [id, email]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+
+    NameRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+    Account:
+      type: object
+      required: [id, name, transactionCount, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        transactionCount: { type: integer, minimum: 0 }
+        createdAt: { type: string, format: date-time }
+
+    CreateCategoryRequest:
+      type: object
+      required: [name, type]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        type: { $ref: '#/components/schemas/CategoryType' }
+    Category:
+      type: object
+      required: [id, name, type]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        type: { $ref: '#/components/schemas/CategoryType' }
+
+    Rule:
+      type: object
+      required: [id, pattern, categoryId, position]
+      properties:
+        id: { type: string, format: uuid }
+        pattern: { type: string }
+        categoryId: { type: string, format: uuid }
+        categoryName: { type: string }
+        position: { type: integer, minimum: 1 }
+    CreateRuleRequest:
+      type: object
+      required: [pattern, categoryId]
+      properties:
+        pattern: { type: string, minLength: 1, maxLength: 200 }
+        categoryId: { type: string, format: uuid }
+    UpdateRuleRequest:
+      type: object
+      minProperties: 1
+      properties:
+        pattern: { type: string, minLength: 1, maxLength: 200 }
+        categoryId: { type: string, format: uuid }
+    ReorderRulesRequest:
+      type: object
+      required: [ruleIds]
+      properties:
+        ruleIds:
+          type: array
+          items: { type: string, format: uuid }
+    ApplyRulesRequest:
+      type: object
+      properties:
+        accountId: { type: string, format: uuid, description: Ограничить одним счётом }
+    ApplyRulesResult:
+      type: object
+      required: [categorized]
+      properties:
+        categorized: { type: integer, minimum: 0 }
+
+    Transaction:
+      type: object
+      required: [id, accountId, accountName, importId, bookedOn, amount, description]
+      properties:
+        id: { type: string, format: uuid }
+        accountId: { type: string, format: uuid }
+        accountName: { type: string }
+        importId: { type: string, format: uuid }
+        bookedOn: { type: string, format: date }
+        amount: { $ref: '#/components/schemas/Decimal' }
+        description: { type: string }
+        categoryId: { type: string, format: uuid, nullable: true }
+        categoryName: { type: string, nullable: true }
+        transferId: { type: string, format: uuid, nullable: true }
+    TransactionPage:
+      type: object
+      required: [content, page, size, totalElements, totalPages]
+      properties:
+        content:
+          type: array
+          items: { $ref: '#/components/schemas/Transaction' }
+        page: { type: integer }
+        size: { type: integer }
+        totalElements: { type: integer, format: int64 }
+        totalPages: { type: integer }
+    SetCategoryRequest:
+      type: object
+      required: [categoryId]
+      properties:
+        categoryId: { type: string, format: uuid, nullable: true, description: null сбрасывает категорию }
+    CategorizeRequest:
+      type: object
+      required: [transactionIds, categoryId]
+      properties:
+        transactionIds:
+          type: array
+          minItems: 1
+          maxItems: 500
+          uniqueItems: true
+          items: { type: string, format: uuid }
+        categoryId: { type: string, format: uuid, nullable: true }
+    CategorizeResult:
+      type: object
+      required: [updated]
+      properties:
+        updated: { type: integer, minimum: 0 }
+
+    CreateTransferRequest:
+      type: object
+      required: [outgoingTransactionId, incomingTransactionId]
+      properties:
+        outgoingTransactionId: { type: string, format: uuid }
+        incomingTransactionId: { type: string, format: uuid }
+    Transfer:
+      type: object
+      required: [id, outgoing, incoming]
+      properties:
+        id: { type: string, format: uuid }
+        outgoing: { $ref: '#/components/schemas/Transaction' }
+        incoming: { $ref: '#/components/schemas/Transaction' }
+    TransferSuggestion:
+      type: object
+      required: [outgoing, incoming]
+      properties:
+        outgoing: { $ref: '#/components/schemas/Transaction' }
+        incoming: { $ref: '#/components/schemas/Transaction' }
+
+    Import:
+      type: object
+      required:
+        - id
+        - accountId
+        - fileName
+        - createdAt
+        - periodFrom
+        - periodTo
+        - totalRows
+        - imported
+        - skippedDuplicates
+        - categorizedByRules
+        - unmatchedExisting
+      properties:
+        id: { type: string, format: uuid }
+        accountId: { type: string, format: uuid }
+        accountName: { type: string }
+        fileName: { type: string }
+        createdAt: { type: string, format: date-time }
+        periodFrom: { type: string, format: date }
+        periodTo: { type: string, format: date }
+        totalRows: { type: integer, minimum: 1 }
+        imported: { type: integer, minimum: 0 }
+        skippedDuplicates: { type: integer, minimum: 0 }
+        categorizedByRules: { type: integer, minimum: 0 }
+        unmatchedExisting: { type: integer, minimum: 0 }
+
+    SetBudgetRequest:
+      type: object
+      required: [amount]
+      properties:
+        amount:
+          type: string
+          description: Больше нуля, два знака после точки
+          pattern: '^\d{1,12}\.\d{2}$'
+          example: '15000.00'
+    BudgetItem:
+      type: object
+      required: [categoryId, categoryName, amount, spent, remaining, usedPercent, overBudget]
+      properties:
+        categoryId: { type: string, format: uuid }
+        categoryName: { type: string }
+        amount: { $ref: '#/components/schemas/Decimal' }
+        spent: { $ref: '#/components/schemas/Decimal' }
+        remaining: { $ref: '#/components/schemas/Decimal' }
+        usedPercent: { $ref: '#/components/schemas/Percent' }
+        overBudget: { type: boolean }
+    MonthBudget:
+      type: object
+      required: [month, items, totals]
+      properties:
+        month: { $ref: '#/components/schemas/Month' }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/BudgetItem' }
+        totals:
+          type: object
+          required: [budget, spent, remaining]
+          properties:
+            budget: { $ref: '#/components/schemas/Decimal' }
+            spent: { $ref: '#/components/schemas/Decimal' }
+            remaining: { $ref: '#/components/schemas/Decimal' }
+
+    CategoryBreakdownItem:
+      type: object
+      required: [categoryName, amount, sharePercent, transactionCount]
+      properties:
+        categoryId: { type: string, format: uuid, nullable: true, description: null для строки «Без категории» }
+        categoryName: { type: string }
+        amount: { $ref: '#/components/schemas/Decimal' }
+        sharePercent: { $ref: '#/components/schemas/Percent' }
+        transactionCount: { type: integer, minimum: 0 }
+    ExpenseBreakdownItem:
+      allOf:
+        - $ref: '#/components/schemas/CategoryBreakdownItem'
+        - type: object
+          required: [overBudget]
+          properties:
+            budget: { type: string, nullable: true, pattern: '^-?\d+\.\d{2}$', example: '10000.00', description: 'Бюджет категории на месяц или null' }
+            remaining: { type: string, nullable: true, pattern: '^-?\d+\.\d{2}$', example: '4500.00', description: 'budget минус amount или null' }
+            overBudget: { type: boolean }
+    MonthlyReport:
+      type: object
+      required:
+        - month
+        - income
+        - expense
+        - net
+        - budgetTotal
+        - uncategorizedCount
+        - incomeByCategory
+        - expenseByCategory
+      properties:
+        month: { $ref: '#/components/schemas/Month' }
+        income: { $ref: '#/components/schemas/Decimal' }
+        expense: { $ref: '#/components/schemas/Decimal' }
+        net: { $ref: '#/components/schemas/Decimal' }
+        budgetTotal: { $ref: '#/components/schemas/Decimal' }
+        uncategorizedCount: { type: integer, minimum: 0 }
+        incomeByCategory:
+          type: array
+          items: { $ref: '#/components/schemas/CategoryBreakdownItem' }
+        expenseByCategory:
+          type: array
+          items: { $ref: '#/components/schemas/ExpenseBreakdownItem' }
