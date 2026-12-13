@@ -1,0 +1,52 @@
+spring:
+  application:
+    name: lazy-ledger
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/lazyledger}
+    username: ${DB_USER:lazyledger}
+    password: ${DB_PASSWORD:lazyledger}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          batch_size: 500
+        order_inserts: true
+        order_updates: true
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
+  mvc:
+    problemdetails:
+      enabled: true
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+
+app:
+  jwt:
+    secret: ${JWT_SECRET}
+    ttl: 12h
+  argon2:
+    memory-kib: 19456
+    iterations: 2
+    parallelism: 1
+    salt-length: 16
+    hash-length: 32
+
+management:
+  endpoints:
+    web:
+      base-path: /api/actuator
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true

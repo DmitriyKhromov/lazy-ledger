@@ -1,0 +1,5 @@
+.git
+.idea
+backend
+frontend/node_modules
+frontend/dist
