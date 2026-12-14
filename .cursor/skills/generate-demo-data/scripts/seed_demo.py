@@ -52,6 +52,11 @@ BUDGET_FACTORS = {"Продукты": 1.10, "Кафе и рестораны": 0.
                   "Здоровье": 1.50, "Одежда": 1.00}
 BUDGET_FIXED = {"Жильё": Decimal("46000"), "Связь": Decimal("700"), "Подписки": Decimal("1200")}
 
+# Argon2id-хэш пароля demo-pass-123 (формат бэкенда); нужен для SQL-скрипта, где хэш посчитать нечем
+DEMO_PASSWORD_HASH = ("$argon2id$v=19$m=19456,t=2,p=1$GROwx81eYgNfyv6IkGIJrQ$"
+                      "95PKVxWnTiin54ZWJdp5iRu2AlBGn26pArFl5hVGIF0")
+UUID_NAMESPACE = uuid.UUID("6f1c2f0e-8f5a-4d0e-9a53-1d6f4f0b7a11")
+
 TRANSFER_SAVINGS = Decimal("30000.00")
 TRANSFER_CREDIT = Decimal("20000.00")
 
@@ -305,6 +310,36 @@ def find_tx(api: Api, account_id: str, op: Op) -> str:
     raise SystemExit(f"Операция не найдена после импорта: {op}")
 
 
+def linked_pairs(ops: list[Op]) -> list[tuple[Op, Op]]:
+    """Подтверждённые переводы: (списание, зачисление). Ожидающие пары не включаются."""
+    result = []
+    for out in (o for o in ops if o.transfer and o.amount < 0 and not o.pending):
+        partner = SAVINGS if out.desc.startswith("Перевод на накопительный") else CREDIT
+        incoming = next(o for o in ops if o.transfer and o.amount > 0 and o.account == partner
+                        and o.day == out.day and o.amount == -out.amount)
+        result.append((out, incoming))
+    return result
+
+
+def compute_budgets(ops: list[Op], w: dict) -> list[tuple[date, str, Decimal]]:
+    """Бюджеты (месяц, категория, сумма): среднее по полным месяцам, умноженное на коэффициент категории."""
+    spent = defaultdict(lambda: defaultdict(Decimal))
+    for o in ops:
+        category = categorize(o.desc, o.amount)
+        if not o.transfer and o.amount < 0 and category:
+            spent[category][o.day.replace(day=1)] += -o.amount
+    months = list(iter_months(w["start"], w["today"]))
+    result = []
+    for category, factor in BUDGET_FACTORS.items():
+        values = [spent[category][m] for m in months[:-1]] or [Decimal(0)]
+        mean = sum(values, Decimal(0)) / len(values)
+        amount = max(Decimal(100), (mean * Decimal(str(factor)) / 100).to_integral_value(rounding="ROUND_CEILING") * 100)
+        result += [(m, category, amount) for m in months]
+    for category, amount in BUDGET_FIXED.items():
+        result += [(m, category, amount) for m in months]
+    return result
+
+
 def seed(api: Api, ops: list[Op], loaded: list[Op], w: dict) -> dict:
     if api.call("GET", "/accounts"):
         raise SystemExit("У пользователя уже есть данные. Используйте другой --email, --unique-user или "
@@ -319,37 +354,100 @@ def seed(api: Api, ops: list[Op], loaded: list[Op], w: dict) -> dict:
         report = api.upload(account_id, f"seed-{name}.csv", csv_text(statement))
         print(f"  выписка «{name}»: добавлено {report['imported']}, по правилам {report['categorizedByRules']}")
 
-    linked = 0
-    for out in (o for o in ops if o.transfer and o.amount < 0 and not o.pending):
-        partner_account = SAVINGS if out.desc.startswith("Перевод на накопительный") else CREDIT
-        incoming = next(o for o in ops if o.transfer and o.amount > 0 and o.account == partner_account
-                        and o.day == out.day and o.amount == -out.amount)
+    pairs = linked_pairs(ops)
+    for out, incoming in pairs:
         api.call("POST", "/transfers", {
             "outgoingTransactionId": find_tx(api, accounts[CARD], out),
-            "incomingTransactionId": find_tx(api, accounts[partner_account], incoming)})
-        linked += 1
-    print(f"  подтверждено переводов: {linked}")
+            "incomingTransactionId": find_tx(api, accounts[incoming.account], incoming)})
+    print(f"  подтверждено переводов: {len(pairs)}")
 
-    spent = defaultdict(lambda: defaultdict(Decimal))
-    for o in ops:
-        category = categorize(o.desc, o.amount)
-        if not o.transfer and o.amount < 0 and category:
-            spent[category][o.day.replace(day=1)] += -o.amount
-    months = list(iter_months(w["start"], w["today"]))
-    budgets = 0
-    for category, factor in BUDGET_FACTORS.items():
-        values = [spent[category][m] for m in months[:-1]] or [Decimal(0)]  # среднее по полным месяцам
-        mean = sum(values, Decimal(0)) / len(values)
-        amount = max(Decimal(100), (mean * Decimal(str(factor)) / 100).to_integral_value(rounding="ROUND_CEILING") * 100)
-        for m in months:
-            api.call("PUT", f"/budgets/{m:%Y-%m}/{categories[category]}", {"amount": fmt(amount)})
-            budgets += 1
-    for category, amount in BUDGET_FIXED.items():
-        for m in months:
-            api.call("PUT", f"/budgets/{m:%Y-%m}/{categories[category]}", {"amount": fmt(amount)})
-            budgets += 1
-    print(f"  бюджетов: {budgets}")
+    budgets = compute_budgets(ops, w)
+    for month, category, amount in budgets:
+        api.call("PUT", f"/budgets/{month:%Y-%m}/{categories[category]}", {"amount": fmt(amount)})
+    print(f"  бюджетов: {len(budgets)}")
     return accounts
+
+
+# ---- SQL-скрипт ------------------------------------------------------------------------------
+
+def q(text: str) -> str:
+    return "'" + text.replace("'", "''") + "'"
+
+
+def build_sql(ops: list[Op], loaded: list[Op], w: dict, email: str, password_hash: str) -> str:
+    """Прямое наполнение Postgres: то же состояние, что даёт скрипт через API (выписки загружены, переводы
+    подтверждены), кроме ожидающих половин переводов. Идентификаторы детерминированы."""
+    def uid(*parts) -> str:
+        return str(uuid.uuid5(UUID_NAMESPACE, "|".join(str(p) for p in parts)))
+
+    user = uid("user", email)
+    accounts = {n: uid("account", n) for n in (CARD, SAVINGS, CREDIT)}
+    categories = {n: uid("category", n) for n in CATEGORIES}
+    imports = {n: uid("import", n) for n in accounts}
+
+    tx_ids: dict[tuple, str] = {}
+    seen = Counter()
+
+    def tx_id(op: Op) -> str:
+        if id(op) not in tx_ids:
+            seen[op.key] += 1
+            tx_ids[id(op)] = uid("tx", *op.key, seen[op.key])
+        return tx_ids[id(op)]
+
+    lines = [
+        "-- Демо-данные lazy-ledger: пользователь, счета, категории, правила, операции, переводы, бюджеты.",
+        f"-- Снимок на {w['today'].isoformat()} (период {w['start'].isoformat()} – {w['today'].isoformat()}).",
+        f"-- Вход: {email} / demo-pass-123. Сформирован scripts/seed_demo.py, вручную не редактируйте.",
+        "-- Запуск: docker compose exec -T db psql -U lazyledger -d lazyledger < demo-data/seed.sql",
+        "\\set ON_ERROR_STOP on",
+        "BEGIN;",
+        "DO $$ BEGIN",
+        f"  IF EXISTS (SELECT 1 FROM users WHERE email = {q(email)}) THEN",
+        f"    RAISE EXCEPTION 'Пользователь {email} уже существует. Очистите базу: docker compose down -v';",
+        "  END IF;",
+        "END $$;",
+        "",
+        f"INSERT INTO users (id, email, password_hash) VALUES ({q(user)}, {q(email)}, {q(password_hash)});",
+        "",
+        "INSERT INTO accounts (id, user_id, name) VALUES",
+        ",\n".join(f"  ({q(i)}, {q(user)}, {q(n)})" for n, i in accounts.items()) + ";",
+        "",
+        "INSERT INTO categories (id, user_id, name, type) VALUES",
+        ",\n".join(f"  ({q(categories[n])}, {q(user)}, {q(n)}, {q(t)})" for n, t in CATEGORIES.items()) + ";",
+        "",
+        "INSERT INTO category_rules (id, user_id, pattern, category_id, position) VALUES",
+        ",\n".join(f"  ({q(uid('rule', i))}, {q(user)}, {q(p)}, {q(categories[c])}, {i})"
+                   for i, (p, c) in enumerate(RULES, 1)) + ";",
+        "",
+        "-- Записи об импорте: операции ниже считаются загруженными тремя выписками",
+        "INSERT INTO imports (id, user_id, account_id, file_name, period_from, period_to, total_rows, imported,",
+        "                     skipped_duplicates, categorized_by_rules, unmatched_existing) VALUES",
+    ]
+    rows = []
+    for name in accounts:
+        mine = [o for o in loaded if o.account == name]
+        rows.append(f"  ({q(imports[name])}, {q(user)}, {q(accounts[name])}, {q('seed-' + name + '.csv')}, "
+                    f"{q(min(o.day for o in mine).isoformat())}, {q(max(o.day for o in mine).isoformat())}, "
+                    f"{len(mine)}, {len(mine)}, 0, {sum(1 for o in mine if categorize(o.desc, o.amount))}, 0)")
+    lines += [",\n".join(rows) + ";", "",
+              "INSERT INTO transactions (id, user_id, account_id, import_id, booked_on, amount, description, category_id) VALUES"]
+    tx_rows = []
+    for o in sorted(loaded, key=lambda o: (o.day, o.account)):
+        category = None if o.transfer else categorize(o.desc, o.amount)
+        tx_rows.append(f"  ({q(tx_id(o))}, {q(user)}, {q(accounts[o.account])}, {q(imports[o.account])}, "
+                       f"{q(o.day.isoformat())}, {fmt(o.amount)}, {q(o.desc)}, "
+                       f"{q(categories[category]) if category else 'NULL'})")
+    lines += [",\n".join(tx_rows) + ";", ""]
+
+    pairs = linked_pairs(ops)
+    lines += ["INSERT INTO transfers (id, user_id, outgoing_transaction_id, incoming_transaction_id) VALUES",
+              ",\n".join(f"  ({q(uid('transfer', tx_id(a)))}, {q(user)}, {q(tx_id(a))}, {q(tx_id(b))})"
+                         for a, b in pairs) + ";", ""]
+    lines += ["INSERT INTO budgets (id, user_id, category_id, month, amount) VALUES",
+              ",\n".join(f"  ({q(uid('budget', m, c))}, {q(user)}, {q(categories[c])}, {q(m.isoformat())}, {fmt(a)})"
+                         for m, c, a in compute_budgets(ops, w)) + ";",
+              "", "COMMIT;", ""]
+    return "\n".join(lines)
 
 
 # ---- описание сценариев и самопроверка ------------------------------------------------------
@@ -453,7 +551,12 @@ def main():
     p.add_argument("--email", default="demo@example.com")
     p.add_argument("--password", default="demo-pass-123")
     p.add_argument("--unique-user", action="store_true", help="завести нового пользователя со случайным email")
-    p.add_argument("--out", default="demo-data", help="каталог для CSV-выписок и README")
+    p.add_argument("--out", default="demo-data/generated", help="каталог для CSV-выписок и README")
+    p.add_argument("--sql", metavar="PATH", help="записать SQL-скрипт наполнения базы")
+    p.add_argument("--password-hash", default=DEMO_PASSWORD_HASH, help="Argon2id-хэш для SQL-скрипта")
+    p.add_argument("--offline", action="store_true", help="только записать файлы, без обращения к API")
+    p.add_argument("--check-existing", action="store_true",
+                   help="не наполнять: пройти сценарии для уже загруженного данными SQL пользователя --email")
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--today", type=date.fromisoformat, default=date.today(), help="для воспроизводимости")
     p.add_argument("--selfcheck", action="store_true", help="пройти сценарии на новом пользователе и сверить числа")
@@ -470,13 +573,23 @@ def main():
         (out / name).write_text(csv_text(rows), encoding="utf-8")
     (out / "README.md").write_text(scenario_readme(files, loaded, w), encoding="utf-8")
 
-    api = Api(args.base_url)
-    email = f"demo-{uuid.uuid4().hex[:8]}@example.com" if args.unique_user or args.selfcheck else args.email
-    api.sign_in(email, args.password)
-    print(f"Пользователь {email} (пароль {args.password}); период {w['start']} – {today}")
-    accounts = seed(api, ops, loaded, w)
-    if args.selfcheck:
-        selfcheck(api, ops, loaded, files, accounts, w)
+    if args.sql:
+        sql_path = Path(args.sql)
+        sql_path.parent.mkdir(parents=True, exist_ok=True)
+        sql_path.write_text(build_sql(ops, loaded, w, args.email, args.password_hash), encoding="utf-8")
+        print(f"SQL-скрипт: {sql_path.resolve()}")
+    if not args.offline:
+        api = Api(args.base_url)
+        email = f"demo-{uuid.uuid4().hex[:8]}@example.com" if args.unique_user or args.selfcheck else args.email
+        api.sign_in(email, args.password)
+        print(f"Пользователь {email} (пароль {args.password}); период {w['start']} – {today}")
+        if args.check_existing:
+            accounts = {a["name"]: a["id"] for a in api.call("GET", "/accounts")}
+            selfcheck(api, ops, loaded, files, accounts, w)
+        else:
+            accounts = seed(api, ops, loaded, w)
+            if args.selfcheck:
+                selfcheck(api, ops, loaded, files, accounts, w)
     print(f"\nВыписки для загрузки: {out.resolve()}\n  " + "\n  ".join(files) + "\n  README.md (ожидаемые результаты)")
 
 
