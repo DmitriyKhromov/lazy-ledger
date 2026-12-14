@@ -2,6 +2,7 @@ package com.lazyledger.transactions;
 
 import com.lazyledger.common.ApiException;
 import com.lazyledger.common.Fields;
+import com.lazyledger.imports.ImportRepository;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -28,18 +29,30 @@ public class TransferService {
     private final TransferRepository transfers;
     private final TransactionRepository transactions;
     private final TransactionMapper mapper;
+    private final ImportRepository imports;
 
     public TransferService(TransferRepository transfers, TransactionRepository transactions,
-                           TransactionMapper mapper) {
+                           TransactionMapper mapper, ImportRepository imports) {
         this.transfers = transfers;
         this.transactions = transactions;
         this.mapper = mapper;
+        this.imports = imports;
     }
 
-    /** TRF-001. */
+    /**
+     * TRF-001. Фильтр по импорту применяется после поиска пар: неоднозначность оценивается по всем операциям
+     * пользователя, а не только по операциям этого импорта.
+     */
     @Transactional(readOnly = true)
-    public List<TransferSuggestion> suggestions(UUID userId) {
-        List<Object[]> pairs = transactions.findTransferCandidates(userId);
+    public List<TransferSuggestion> suggestions(UUID userId, UUID importId) {
+        if (importId != null && !imports.existsByIdAndUserId(importId, userId)) {
+            throw ApiException.notFound();
+        }
+        List<Object[]> pairs = transactions.findTransferCandidates(userId).stream()
+                .filter(pair -> importId == null
+                        || importId.equals(((TransactionEntity) pair[0]).getImportId())
+                        || importId.equals(((TransactionEntity) pair[1]).getImportId()))
+                .toList();
         List<TransactionEntity> flat = pairs.stream()
                 .flatMap(pair -> java.util.stream.Stream.of((TransactionEntity) pair[0], (TransactionEntity) pair[1]))
                 .toList();

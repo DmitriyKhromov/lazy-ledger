@@ -174,6 +174,9 @@ class OpenApiContractTest extends IntegrationTestBase {
                 post(t, "/api/transactions/categorize", body("transactionIds", List.of(), "categoryId", food.toString())));
 
         checkGet(user, "/api/transfers/suggestions");
+        checkGet(user, "/api/transfers/suggestions?importId=" + importId);
+        checkGet(user, "/api/transfers/suggestions?importId=" + UUID.randomUUID());
+        checkGet(user, "/api/transfers/suggestions?importId=abc");
         var transfer = conforms(Request.Method.POST, "/api/transfers", post(t, "/api/transfers",
                 body("outgoingTransactionId", outgoing, "incomingTransactionId", incoming.toString())));
         String transferId = read(transfer, "$.id");

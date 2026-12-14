@@ -26,14 +26,19 @@ interface Props {
   onClose: () => void;
   /** Вызывается после подтверждения перевода, чтобы обновить таблицу операций. */
   onChanged: () => void;
+  /** Показать только пары, в которых есть операция этого импорта. */
+  importId?: string;
 }
 
 /** Диалог предложений переводов (TRF-001): «Подтвердить» создаёт перевод для пары. */
-export default function SuggestionsDialog({ open, onClose, onChanged }: Props) {
+export default function SuggestionsDialog({ open, onClose, onChanged, importId }: Props) {
   const notify = useNotify();
   const suggestions = useLoad(
-    () => (open ? unwrap(api.GET('/transfers/suggestions')) : Promise.resolve([] as Suggestion[])),
-    [open],
+    () =>
+      open
+        ? unwrap(api.GET('/transfers/suggestions', { params: { query: importId ? { importId } : {} } }))
+        : Promise.resolve([] as Suggestion[]),
+    [open, importId],
   );
   const [confirmed, setConfirmed] = useState<Set<string>>(new Set());
   const [busyId, setBusyId] = useState<string | null>(null);

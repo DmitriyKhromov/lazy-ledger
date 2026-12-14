@@ -6,6 +6,7 @@ import {
   Button,
   Card,
   CardContent,
+  CircularProgress,
   FormControl,
   InputLabel,
   Link,
@@ -25,10 +26,58 @@ import { Link as RouterLink } from 'react-router-dom';
 import { api, uploadImport, type Schemas } from '../api/client';
 import { ApiError, unwrap } from '../api/http';
 import { LoadStatus, PageHeader } from '../components/common';
-import { formatDate, formatDateTime } from '../format';
+import { formatDate, formatDateTime, plural } from '../format';
 import { useLoad } from '../hooks';
+import SuggestionsDialog from './SuggestionsDialog';
 
 type ImportReport = Schemas['Import'];
+
+/** Поиск переводов по только что загруженному импорту (UI-004): пары подтверждает пользователь. */
+function TransferSearch({ importId }: { importId: string }) {
+  const search = useLoad(
+    () => unwrap(api.GET('/transfers/suggestions', { params: { query: { importId } } })),
+    [importId],
+  );
+  const [open, setOpen] = useState(false);
+  const found = search.data?.length ?? 0;
+
+  return (
+    <Box sx={{ mt: 2 }} aria-label="Поиск переводов" role="region">
+      {search.loading && (
+        <Stack direction="row" spacing={1} alignItems="center">
+          <CircularProgress size={18} />
+          <Typography variant="body2">Ищем переводы…</Typography>
+        </Stack>
+      )}
+      {!search.loading && search.error && (
+        <Alert
+          severity="warning"
+          action={
+            <Button color="inherit" size="small" onClick={search.reload}>
+              Повторить поиск
+            </Button>
+          }
+        >
+          Не удалось выполнить поиск переводов: {search.error}
+        </Alert>
+      )}
+      {!search.loading && !search.error && found === 0 && (
+        <Typography variant="body2">Переводов не найдено</Typography>
+      )}
+      {!search.loading && !search.error && found > 0 && (
+        <Stack direction="row" spacing={2} alignItems="center">
+          <Typography variant="body2">
+            Найдено {found} {plural(found, ['возможный перевод', 'возможных перевода', 'возможных переводов'])}
+          </Typography>
+          <Button size="small" variant="outlined" onClick={() => setOpen(true)}>
+            Проверить
+          </Button>
+        </Stack>
+      )}
+      <SuggestionsDialog open={open} importId={importId} onClose={() => setOpen(false)} onChanged={search.reload} />
+    </Box>
+  );
+}
 
 function ReportCard({ report }: { report: ImportReport }) {
   const rows: [string, string | number][] = [
@@ -55,6 +104,7 @@ function ReportCard({ report }: { report: ImportReport }) {
             ))}
           </TableBody>
         </Table>
+        {report.imported > 0 && <TransferSearch importId={report.id} />}
         <Box sx={{ mt: 2 }}>
           <Link component={RouterLink} to={`/transactions?accountId=${report.accountId}`}>
             Перейти к операциям счёта

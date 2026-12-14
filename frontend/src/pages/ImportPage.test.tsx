@@ -1,7 +1,7 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { mockApi, problem, renderApp } from '../test/utils';
+import { mockApi, problem, renderApp, tx } from '../test/utils';
 import ImportPage from './ImportPage';
 
 const accounts = [{ id: 'a1', name: 'Карта', transactionCount: 0, createdAt: '2026-01-01T00:00:00Z' }];
@@ -48,6 +48,7 @@ describe('UI-004: импорт', () => {
       'GET /api/accounts': { body: accounts },
       'GET /api/imports': { body: [] },
       'POST /api/imports': { status: 201, body: report },
+      'GET /api/transfers/suggestions': { body: [] },
     });
     renderApp(<ImportPage />);
 
@@ -125,5 +126,135 @@ describe('UI-004: импорт', () => {
     const history = await screen.findByRole('table', { name: 'История импортов' });
     expect(await within(history).findByText('statement.csv')).toBeInTheDocument();
     expect(within(history).getByText('01.09.2026 – 30.09.2026')).toBeInTheDocument();
+  });
+
+  describe('поиск переводов после загрузки', () => {
+    const pair = (n: number) => ({
+      outgoing: tx({ id: `o${n}`, accountName: 'Карта', amount: '-5000.00', description: `Перевод ${n}` }),
+      incoming: tx({ id: `n${n}`, accountId: 'a2', accountName: 'Накопительный', amount: '5000.00', description: `Пополнение ${n}` }),
+    });
+
+    async function upload() {
+      await pick();
+      await userEvent.upload(screen.getByLabelText('Файл выписки'), csv);
+      await userEvent.click(screen.getByRole('button', { name: 'Загрузить' }));
+      return screen.findByLabelText('Отчёт об импорте');
+    }
+
+    const base = {
+      'GET /api/accounts': { body: accounts },
+      'GET /api/imports': { body: [] },
+      'POST /api/imports': { status: 201, body: report },
+    };
+
+    it('после успешного импорта уходит запрос поиска с importId импорта', async () => {
+      const api = mockApi({ ...base, 'GET /api/transfers/suggestions': { body: [] } });
+      renderApp(<ImportPage />);
+      await upload();
+
+      expect(await screen.findByText('Переводов не найдено')).toBeInTheDocument();
+      const calls = api.find('GET', '/api/transfers/suggestions');
+      expect(calls).toHaveLength(1);
+      expect(calls[0].query.get('importId')).toBe('i1');
+    });
+
+    it('две пары: «Найдено 2 возможных перевода», «Проверить» открывает диалог с этими парами', async () => {
+      const api = mockApi({ ...base, 'GET /api/transfers/suggestions': { body: [pair(1), pair(2)] } });
+      renderApp(<ImportPage />);
+      const card = await upload();
+
+      expect(await within(card).findByText('Найдено 2 возможных перевода')).toBeInTheDocument();
+      await userEvent.click(within(card).getByRole('button', { name: 'Проверить' }));
+
+      const table = await screen.findByRole('table', { name: 'Предложения переводов' });
+      expect(await within(table).findByText(/Перевод 1/)).toBeInTheDocument();
+      expect(within(table).getByText(/Перевод 2/)).toBeInTheDocument();
+      expect(within(table).getAllByRole('button', { name: 'Подтвердить' })).toHaveLength(2);
+      // диалог тоже запрашивает только пары этого импорта
+      const calls = api.find('GET', '/api/transfers/suggestions');
+      expect(calls.length).toBeGreaterThanOrEqual(2);
+      expect(calls.every((c) => c.query.get('importId') === 'i1')).toBe(true);
+    });
+
+    it('склонение: одна пара — «Найдено 1 возможный перевод»', async () => {
+      mockApi({ ...base, 'GET /api/transfers/suggestions': { body: [pair(1)] } });
+      renderApp(<ImportPage />);
+      const card = await upload();
+      expect(await within(card).findByText('Найдено 1 возможный перевод')).toBeInTheDocument();
+    });
+
+    it('подтверждение пары создаёт перевод и уменьшает число найденных', async () => {
+      let remaining = [pair(1), pair(2)];
+      const api = mockApi({
+        ...base,
+        'GET /api/transfers/suggestions': () => ({ body: remaining }),
+        'POST /api/transfers': (call) => {
+          const confirmed = (call.body as { outgoingTransactionId: string }).outgoingTransactionId;
+          remaining = remaining.filter((p) => p.outgoing.id !== confirmed);
+          return { status: 201, body: { id: 't1', outgoing: pair(1).outgoing, incoming: pair(1).incoming } };
+        },
+      });
+      renderApp(<ImportPage />);
+      const card = await upload();
+      await userEvent.click(await within(card).findByRole('button', { name: 'Проверить' }));
+
+      const table = await screen.findByRole('table', { name: 'Предложения переводов' });
+      await userEvent.click(within(table).getAllByRole('button', { name: 'Подтвердить' })[0]);
+
+      expect(api.find('POST', '/api/transfers')[0].body).toEqual({
+        outgoingTransactionId: 'o1',
+        incomingTransactionId: 'n1',
+      });
+      expect(await within(card).findByText('Найдено 1 возможный перевод')).toBeInTheDocument();
+    });
+
+    it('ошибка поиска: предупреждение, отчёт остаётся, «Повторить поиск» отправляет запрос снова', async () => {
+      let attempt = 0;
+      const api = mockApi({
+        ...base,
+        'GET /api/transfers/suggestions': () =>
+          attempt++ === 0 ? problem(500, 'INTERNAL_ERROR', 'Сервис временно недоступен') : { body: [pair(1)] },
+      });
+      renderApp(<ImportPage />);
+      const card = await upload();
+
+      expect(await within(card).findByText(/Не удалось выполнить поиск переводов/)).toHaveTextContent(
+        'Сервис временно недоступен',
+      );
+      expect(within(card).getByText('Добавлено').closest('tr')).toHaveTextContent('3');
+
+      await userEvent.click(within(card).getByRole('button', { name: 'Повторить поиск' }));
+      expect(await within(card).findByText('Найдено 1 возможный перевод')).toBeInTheDocument();
+      expect(api.find('GET', '/api/transfers/suggestions')).toHaveLength(2);
+    });
+
+    it('во время поиска показан индикатор «Ищем переводы…»', async () => {
+      let release: (() => void) | undefined;
+      mockApi({
+        ...base,
+        'GET /api/transfers/suggestions': () => new Promise((resolve) => (release = () => resolve({ body: [] }))),
+      });
+      renderApp(<ImportPage />);
+      const card = await upload();
+
+      expect(await within(card).findByText('Ищем переводы…')).toBeInTheDocument();
+      release?.();
+      expect(await within(card).findByText('Переводов не найдено')).toBeInTheDocument();
+      expect(within(card).queryByText('Ищем переводы…')).not.toBeInTheDocument();
+    });
+
+    it('imported = 0: поиск не запускается и строки о переводах нет', async () => {
+      const api = mockApi({
+        ...base,
+        'POST /api/imports': { status: 201, body: { ...report, imported: 0, skippedDuplicates: 5 } },
+        'GET /api/transfers/suggestions': { body: [pair(1)] },
+      });
+      renderApp(<ImportPage />);
+      const card = await upload();
+
+      expect(within(card).getByText('Добавлено').closest('tr')).toHaveTextContent('0');
+      expect(within(card).queryByText(/перевод/i)).not.toBeInTheDocument();
+      expect(api.find('GET', '/api/transfers/suggestions')).toHaveLength(0);
+    });
   });
 });

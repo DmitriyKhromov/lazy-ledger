@@ -20,6 +20,8 @@ public interface ImportRepository extends JpaRepository<ImportEntity, UUID> {
 
     Optional<ImportEntity> findByIdAndUserId(UUID id, UUID userId);
 
+    boolean existsByIdAndUserId(UUID id, UUID userId);
+
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("update ImportEntity i set i.categorizedByRules = :count where i.id = :id")
     int updateCategorized(@Param("id") UUID id, @Param("count") int count);

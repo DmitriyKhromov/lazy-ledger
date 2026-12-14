@@ -105,4 +105,66 @@ class TransferSuggestionTest extends IntegrationTestBase {
         var other = newUser();
         get(other.token(), "/api/transfers/suggestions").andExpect(jsonPath("$", hasSize(0)));
     }
+
+    @Test
+    @DisplayName("TRF-001: importId — пара из двух импортов находится по любому из них, чужой импорт даёт пустой список")
+    void importFilterPair() throws Exception {
+        var s = setup();
+        UUID out = insertTx(s.user(), s.a(), s.impA(), "2026-09-10", "-5000", "X");
+        insertTx(s.user(), s.b(), s.impB(), "2026-09-10", "5000", "Y");
+        get(s.user().token(), "/api/transfers/suggestions?importId=" + s.impB())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].outgoing.id").value(out.toString()));
+        get(s.user().token(), "/api/transfers/suggestions?importId=" + s.impA())
+                .andExpect(jsonPath("$", hasSize(1)));
+        get(s.user().token(), "/api/transfers/suggestions?importId=" + s.impC())
+                .andExpect(status().isOk()).andExpect(jsonPath("$", hasSize(0)));
+    }
+
+    @Test
+    @DisplayName("TRF-001: importId оставляет только пары этого импорта; без параметра возвращаются все")
+    void importFilterKeepsOnlyOwnPairs() throws Exception {
+        var s = setup();
+        UUID firstOut = insertTx(s.user(), s.a(), s.impA(), "2026-09-10", "-5000", "X");
+        insertTx(s.user(), s.b(), s.impB(), "2026-09-10", "5000", "Y");
+        UUID secondImport = insertImport(s.user(), s.c(), 2);
+        UUID thirdImport = insertImport(s.user(), s.a(), 2);
+        insertTx(s.user(), s.c(), secondImport, "2026-09-20", "-300", "P");
+        UUID lastIn = insertTx(s.user(), s.a(), thirdImport, "2026-09-20", "300", "Q");
+
+        get(s.user().token(), "/api/transfers/suggestions?importId=" + s.impB())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].outgoing.id").value(firstOut.toString()));
+        get(s.user().token(), "/api/transfers/suggestions?importId=" + thirdImport)
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].incoming.id").value(lastIn.toString()));
+        get(s.user().token(), "/api/transfers/suggestions").andExpect(jsonPath("$", hasSize(2)));
+    }
+
+    @Test
+    @DisplayName("TRF-001: importId — неоднозначность считается по всем операциям, а не только по импорту")
+    void importFilterAmbiguityUsesAllTransactions() throws Exception {
+        var s = setup();
+        UUID fresh = insertImport(s.user(), s.a(), 2);
+        insertTx(s.user(), s.a(), fresh, "2026-09-10", "-5000", "X");
+        insertTx(s.user(), s.b(), fresh, "2026-09-10", "5000", "Y");
+        insertTx(s.user(), s.c(), s.impC(), "2026-09-10", "5000", "старая");
+        get(s.user().token(), "/api/transfers/suggestions?importId=" + fresh)
+                .andExpect(status().isOk()).andExpect(jsonPath("$", hasSize(0)));
+    }
+
+    @Test
+    @DisplayName("TRF-001: importId — чужой или несуществующий импорт даёт 404, не UUID даёт 400")
+    void importFilterValidation() throws Exception {
+        var s = setup();
+        var other = newUser();
+        UUID foreign = insertImport(other, createAccount(other, "Чужой"), 1);
+        get(s.user().token(), "/api/transfers/suggestions?importId=" + foreign)
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("NOT_FOUND"));
+        get(s.user().token(), "/api/transfers/suggestions?importId=" + UUID.randomUUID())
+                .andExpect(status().isNotFound());
+        get(s.user().token(), "/api/transfers/suggestions?importId=abc")
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        get(null, "/api/transfers/suggestions?importId=" + s.impA()).andExpect(status().isUnauthorized());
+    }
 }
