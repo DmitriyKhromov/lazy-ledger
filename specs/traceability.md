@@ -61,13 +61,13 @@
 
 | ID | Требование | Экран | Тест | Статус |
 |---|---|---|---|---|
-| UI-001 | Вход и регистрация | `/login`, `/register` | `LoginPage.test.tsx` | спека |
-| UI-002 | Счета | `/accounts` | `AccountsPage.test.tsx` | спека |
-| UI-003 | Категории и правила | `/categories` | `CategoriesPage.test.tsx`, `RulesTab.test.tsx` | спека |
-| UI-004 | Импорт | `/import` | `ImportPage.test.tsx` | спека |
-| UI-005 | Операции | `/transactions` | `TransactionsPage.test.tsx` | спека |
-| UI-006 | Бюджет | `/budget` | `BudgetPage.test.tsx` | спека |
-| UI-007 | Отчёт за месяц | `/report` | `ReportPage.test.tsx` | спека |
+| UI-001 | Вход и регистрация | `/login`, `/register` | `LoginPage.test.tsx` | проверено |
+| UI-002 | Счета | `/accounts` | `AccountsPage.test.tsx` | проверено |
+| UI-003 | Категории и правила | `/categories` | `CategoriesPage.test.tsx`, `RulesTab.test.tsx` | проверено |
+| UI-004 | Импорт | `/import` | `ImportPage.test.tsx` | проверено |
+| UI-005 | Операции | `/transactions` | `TransactionsPage.test.tsx` | проверено |
+| UI-006 | Бюджет | `/budget` | `BudgetPage.test.tsx` | проверено |
+| UI-007 | Отчёт за месяц | `/report` | `ReportPage.test.tsx` | проверено |
 
 ## Контрактные проверки
 
