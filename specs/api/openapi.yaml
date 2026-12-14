@@ -452,6 +452,12 @@ paths:
       tags: [transfers]
       operationId: listTransferSuggestions
       summary: Предложения пар для перевода (TRF-001)
+      parameters:
+        - name: importId
+          in: query
+          required: false
+          description: Оставить только пары, в которых есть операция этого импорта
+          schema: { type: string, format: uuid }
       responses:
         '200':
           description: Кандидаты
@@ -460,7 +466,9 @@ paths:
               schema:
                 type: array
                 items: { $ref: '#/components/schemas/TransferSuggestion' }
+        '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /transfers/{transferId}:
     parameters:

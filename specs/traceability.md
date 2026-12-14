@@ -29,7 +29,7 @@
 | TRX-001 | Список операций, фильтры, пагинация | `GET /transactions` | `TransactionListApiTest` | проверено |
 | TRX-002 | Смена категории | `PATCH /transactions/{id}` | `TransactionCategoryApiTest` | проверено |
 | TRX-003 | Массовая смена категории | `POST /transactions/categorize` | `TransactionCategoryApiTest` | проверено |
-| TRF-001 | Предложения пар | `GET /transfers/suggestions` | `TransferSuggestionTest` | проверено |
+| TRF-001 | Предложения пар, фильтр по `importId` | `GET /transfers/suggestions` | `TransferSuggestionTest` | спека |
 | TRF-002 | Создание перевода | `POST /transfers` | `TransferApiTest` | проверено |
 | TRF-003 | Список и удаление переводов | `GET /transfers`, `DELETE /transfers/{id}` | `TransferApiTest` | проверено |
 | TRF-004 | Переводы вне отчётов | `GET /reports/monthly`, `GET /budgets/{month}` | `ReportApiTest`, `BudgetApiTest` | проверено |
@@ -65,7 +65,7 @@
 | UI-001 | Вход и регистрация | `/login`, `/register` | `LoginPage.test.tsx` | проверено |
 | UI-002 | Счета | `/accounts` | `AccountsPage.test.tsx` | проверено |
 | UI-003 | Категории и правила | `/categories` | `CategoriesPage.test.tsx`, `RulesTab.test.tsx` | проверено |
-| UI-004 | Импорт | `/import` | `ImportPage.test.tsx` | проверено |
+| UI-004 | Импорт, поиск переводов после загрузки | `/import` | `ImportPage.test.tsx` | спека |
 | UI-005 | Операции | `/transactions` | `TransactionsPage.test.tsx` | проверено |
 | UI-006 | Бюджет | `/budget` | `BudgetPage.test.tsx` | проверено |
 | UI-007 | Отчёт за месяц | `/report` | `ReportPage.test.tsx` | проверено |
