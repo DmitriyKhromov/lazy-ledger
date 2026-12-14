@@ -19,6 +19,7 @@ import {
 import type { ReactNode } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
+import { ThemeToggle } from '../theme';
 
 const DRAWER_WIDTH = 220;
 
@@ -52,6 +53,7 @@ export default function Layout() {
           >
             Выйти
           </Button>
+          <ThemeToggle />
         </Toolbar>
       </AppBar>
       <Drawer

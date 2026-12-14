@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react';
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import { ApiError } from '../api/http';
 import { useAuth } from '../auth/AuthContext';
+import { ThemeToggle } from '../theme';
 
 export default function LoginPage({ mode }: { mode: 'login' | 'register' }) {
   const { login, register } = useAuth();
@@ -38,6 +39,9 @@ export default function LoginPage({ mode }: { mode: 'login' | 'register' }) {
 
   return (
     <Box sx={{ display: 'flex', justifyContent: 'center', pt: 10 }}>
+      <Box sx={{ position: 'fixed', top: 8, right: 8 }}>
+        <ThemeToggle />
+      </Box>
       <Paper sx={{ p: 4, width: 400 }}>
         <Stack component="form" spacing={2} onSubmit={submit} noValidate>
           <Typography variant="h5" component="h1">

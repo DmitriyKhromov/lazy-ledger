@@ -13,6 +13,7 @@ import {
   TableHead,
   TableRow,
   Typography,
+  useTheme,
 } from '@mui/material';
 import { useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
@@ -25,6 +26,20 @@ import { useLoad } from '../hooks';
 
 type Breakdown = Schemas['CategoryBreakdownItem'];
 type ExpenseBreakdown = Schemas['ExpenseBreakdownItem'];
+
+/** Цвета элементов Recharts, согласованные с текущей темой. */
+function useChartColors() {
+  const theme = useTheme();
+  return {
+    text: theme.palette.text.secondary,
+    grid: theme.palette.divider,
+    tooltip: {
+      contentStyle: { backgroundColor: theme.palette.background.paper, border: `1px solid ${theme.palette.divider}` },
+      labelStyle: { color: theme.palette.text.primary },
+      itemStyle: { color: theme.palette.text.primary },
+    },
+  };
+}
 
 const COLORS = ['#1976d2', '#388e3c', '#f57c00', '#7b1fa2', '#0097a7', '#c2185b', '#5d4037', '#455a64', '#afb42b'];
 
@@ -52,6 +67,7 @@ function BreakdownBlock({
   items: (Breakdown | ExpenseBreakdown)[];
   withBudget: boolean;
 }) {
+  const chart = useChartColors();
   if (items.length === 0) return null;
   const pieData = items.filter((i) => Number(i.amount) > 0).map((i) => ({ name: i.categoryName, value: Number(i.amount) }));
   return (
@@ -69,7 +85,7 @@ function BreakdownBlock({
                     <Cell key={i} fill={COLORS[i % COLORS.length]} />
                   ))}
                 </Pie>
-                <Tooltip formatter={(v) => formatMoney(Number(v))} />
+                <Tooltip formatter={(v) => formatMoney(Number(v))} {...chart.tooltip} />
                 <Legend />
               </PieChart>
             </ResponsiveContainer>
@@ -126,6 +142,7 @@ function BreakdownBlock({
 }
 
 function BudgetChart({ items }: { items: ExpenseBreakdown[] }) {
+  const chart = useChartColors();
   const data = items
     .filter((i) => i.budget != null)
     .map((i) => ({ name: i.categoryName, fact: Number(i.amount), budget: Number(i.budget) }));
@@ -138,10 +155,10 @@ function BudgetChart({ items }: { items: ExpenseBreakdown[] }) {
       <Box sx={{ height: 300 }}>
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={data}>
-            <CartesianGrid strokeDasharray="3 3" />
-            <XAxis dataKey="name" />
-            <YAxis />
-            <Tooltip formatter={(v) => formatMoney(Number(v))} />
+            <CartesianGrid strokeDasharray="3 3" stroke={chart.grid} />
+            <XAxis dataKey="name" stroke={chart.text} />
+            <YAxis stroke={chart.text} />
+            <Tooltip formatter={(v) => formatMoney(Number(v))} cursor={{ fill: chart.grid }} {...chart.tooltip} />
             <Legend />
             <Bar dataKey="fact" name="Факт" fill="#d32f2f" />
             <Bar dataKey="budget" name="Бюджет" fill="#1976d2" />
