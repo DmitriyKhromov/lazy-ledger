@@ -95,6 +95,13 @@
             <artifactId>postgresql</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- Контрактные тесты: проверка ответов API по specs/api/openapi.yaml -->
+        <dependency>
+            <groupId>com.atlassian.oai</groupId>
+            <artifactId>swagger-request-validator-core</artifactId>
+            <version>2.46.1</version>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>

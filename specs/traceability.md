@@ -12,7 +12,7 @@
 | AUTH-002 | Вход, JWT | `POST /auth/login` | `AuthApiTest` | проверено |
 | AUTH-003 | Защита эндпоинтов | все, кроме auth | `SecurityTest` | проверено |
 | AUTH-004 | Текущий пользователь | `GET /auth/me` | `AuthApiTest` | проверено |
-| AUTH-005 | Изоляция данных | все ресурсы | `TenantIsolationTest` | проверено для счетов, категорий, правил, импортов, операций и переводов (в классах `ImportApiTest`, `TransactionCategoryApiTest`, `TransferApiTest` и др.); бюджетов и отчётов (`BudgetApiTest`, `ReportApiTest`); UI по мере реализации |
+| AUTH-005 | Изоляция данных | все ресурсы | `TenantIsolationTest` | проверено для счетов, категорий, правил, импортов, операций и переводов (в классах `ImportApiTest`, `TransactionCategoryApiTest`, `TransferApiTest` и др.); бюджетов и отчётов (`BudgetApiTest`, `ReportApiTest`) |
 | ACC-001 | Создание счёта | `POST /accounts` | `AccountApiTest` | проверено |
 | ACC-002 | Список счетов | `GET /accounts` | `AccountApiTest` | проверено |
 | ACC-003 | Переименование | `PATCH /accounts/{id}` | `AccountApiTest` | проверено |
@@ -55,7 +55,8 @@
 | NFR-005 | Схема БД совпадает с миграциями | нет | `SchemaMigrationTest` (применение миграций на чистой БД и сверка таблиц; совпадение с сущностями проверяет `ddl-auto=validate`) | проверено |
 | NFR-006 | Серверная пагинация | `GET /transactions` | `TransactionListApiTest` | проверено |
 | NFR-007 | Запуск `docker compose up` | нет | ручная проверка: db, backend, frontend поднимаются, `/api/actuator/health` отвечает UP, миграция V1 применена | проверено |
-| NFR-008 | Каждый критерий приёмки покрыт тестом | нет | этот документ, ревью | спека |
+| NFR-008 | Каждый критерий приёмки покрыт тестом | нет | сверка критериев спецификаций с `@DisplayName` и названиями тестов (см. «Итог сверки») | проверено |
+| NFR-009 | Ответы API соответствуют `openapi.yaml` | все | `OpenApiContractTest` | проверено |
 
 ## Фронтенд
 
@@ -68,14 +69,15 @@
 | UI-005 | Операции | `/transactions` | `TransactionsPage.test.tsx` | проверено |
 | UI-006 | Бюджет | `/budget` | `BudgetPage.test.tsx` | проверено |
 | UI-007 | Отчёт за месяц | `/report` | `ReportPage.test.tsx` | проверено |
+| UI-008 | Тема оформления | шапка, `/login`, `/register` | `theme.test.tsx` | проверено |
 
 ## Контрактные проверки
 
 | Что проверяется | Как |
 |---|---|
-| `openapi.yaml` синтаксически и семантически валиден | `npx @redocly/cli lint specs/api/openapi.yaml` в CI |
-| Ответы бэкенда соответствуют схеме | Контрактный тест (например, валидация ответов интеграционных тестов по `openapi.yaml`) |
-| TypeScript-клиент соответствует контракту | Генерация клиента из `openapi.yaml`, сборка фронтенда в CI |
+| `openapi.yaml` синтаксически и семантически валиден | `npx @redocly/cli lint specs/api/openapi.yaml` (ошибок нет; остались только предупреждения об отсутствии описаний у тегов) |
+| Ответы бэкенда соответствуют схеме | `OpenApiContractTest`: успешные и ошибочные ответы всех групп эндпоинтов проверяются валидатором `swagger-request-validator` со строгой проверкой лишних полей. Спецификация читается из `../specs/api/openapi.yaml`, поэтому при запуске в Docker монтируйте корень репозитория (`-v "$PWD":/repo -w /repo/backend`) |
+| TypeScript-клиент соответствует контракту | Генерация клиента из `openapi.yaml`, `tsc -b` и сборка фронтенда (`npm run build`) |
 
 ## Коды ошибок и источники
 
@@ -95,3 +97,7 @@
 | `INVALID_TRANSFER` | 400 | TRF-002 |
 | `IMPORT_VALIDATION_FAILED` | 400 | IMP-002, IMP-003 |
 | `FILE_TOO_LARGE` | 413 | IMP-002, NFR-004 |
+
+## Итог сверки
+
+Критерии приёмки каждого требования сопоставлены с тестами по ID в `@DisplayName` (бэкенд) и заголовкам `describe` (фронтенд); пробелов нет. Расхождения контракта, найденные `OpenApiContractTest`: в схему `Problem` добавлено поле `instance` (его отдаёт Spring по RFC 7807), а `ImportProblem` и `ExpenseBreakdownItem` записаны без `allOf`, потому что `allOf` несовместим со строгой проверкой лишних свойств.

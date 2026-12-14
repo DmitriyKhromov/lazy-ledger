@@ -696,6 +696,7 @@ components:
         title: { type: string }
         status: { type: integer }
         detail: { type: string }
+        instance: { type: string, description: 'Путь запроса, вызвавшего ошибку' }
         code:
           type: string
           description: >-
@@ -712,15 +713,26 @@ components:
         field: { type: string }
         message: { type: string }
     ImportProblem:
-      allOf:
-        - $ref: '#/components/schemas/Problem'
-        - type: object
-          properties:
-            totalErrors: { type: integer, description: Полное число ошибок формата }
-            importErrors:
-              type: array
-              maxItems: 100
-              items: { $ref: '#/components/schemas/ImportError' }
+      type: object
+      description: >-
+        Problem с дополнительными полями для code=IMPORT_VALIDATION_FAILED. Поля Problem повторены явно,
+        чтобы схема работала со строгой проверкой лишних свойств (allOf её не поддерживает).
+      required: [type, title, status, code]
+      properties:
+        type: { type: string, example: 'about:blank' }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+        code: { type: string }
+        errors:
+          type: array
+          items: { $ref: '#/components/schemas/FieldError' }
+        totalErrors: { type: integer, description: Полное число ошибок формата }
+        importErrors:
+          type: array
+          maxItems: 100
+          items: { $ref: '#/components/schemas/ImportError' }
     ImportError:
       type: object
       required: [line, code, message]
@@ -974,14 +986,18 @@ components:
         sharePercent: { $ref: '#/components/schemas/Percent' }
         transactionCount: { type: integer, minimum: 0 }
     ExpenseBreakdownItem:
-      allOf:
-        - $ref: '#/components/schemas/CategoryBreakdownItem'
-        - type: object
-          required: [overBudget]
-          properties:
-            budget: { type: string, nullable: true, pattern: '^-?\d+\.\d{2}$', example: '10000.00', description: 'Бюджет категории на месяц или null' }
-            remaining: { type: string, nullable: true, pattern: '^-?\d+\.\d{2}$', example: '4500.00', description: 'budget минус amount или null' }
-            overBudget: { type: boolean }
+      type: object
+      description: CategoryBreakdownItem плюс сравнение с бюджетом (поля повторены явно, без allOf)
+      required: [categoryName, amount, sharePercent, transactionCount, overBudget]
+      properties:
+        categoryId: { type: string, format: uuid, nullable: true, description: null для строки «Без категории» }
+        categoryName: { type: string }
+        amount: { $ref: '#/components/schemas/Decimal' }
+        sharePercent: { $ref: '#/components/schemas/Percent' }
+        transactionCount: { type: integer, minimum: 0 }
+        budget: { type: string, nullable: true, pattern: '^-?\d+\.\d{2}$', example: '10000.00', description: 'Бюджет категории на месяц или null' }
+        remaining: { type: string, nullable: true, pattern: '^-?\d+\.\d{2}$', example: '4500.00', description: 'budget минус amount или null' }
+        overBudget: { type: boolean }
     MonthlyReport:
       type: object
       required:
