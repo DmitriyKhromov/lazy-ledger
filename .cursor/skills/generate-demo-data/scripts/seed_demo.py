@@ -59,6 +59,10 @@ UUID_NAMESPACE = uuid.UUID("6f1c2f0e-8f5a-4d0e-9a53-1d6f4f0b7a11")
 
 TRANSFER_SAVINGS = Decimal("30000.00")
 TRANSFER_CREDIT = Decimal("20000.00")
+# Суммы вне диапазона случайных операций, чтобы окно поиска содержало ровно эту пару.
+LAG_INCOME = Decimal("26111.00")      # приход в выписке, списание с другого счёта накануне
+LEAD_EXPENSE = Decimal("27222.00")    # расход в выписке, зачисление на другой счёт на следующий день
+NEXT_DAY_ONLY = Decimal("28333.00")   # приход в выписке, списание той же суммы только на следующий день
 
 
 # ---- модель данных --------------------------------------------------------------------------
@@ -87,6 +91,10 @@ def categorize(desc: str, amount: Decimal) -> str | None:
 
 def fmt(amount: Decimal) -> str:
     return f"{amount:.2f}"
+
+
+def rub(amount: Decimal) -> str:
+    return f"{int(abs(amount)):,}".replace(",", " ")
 
 
 def csv_text(ops: list[Op]) -> str:
@@ -181,6 +189,18 @@ def build_model(today: date, seed: int):
         add(CREDIT, d, TRANSFER_CREDIT, "Погашение задолженности", transfer=True, pending=pending)
     add(SAVINGS, d_savings + timedelta(days=1), Decimal("120.50"), "Кэшбэк на остаток")
 
+    # Окно поиска: приход в выписке, списание с карты уже загружено накануне.
+    add(CARD, d_savings + timedelta(days=1), -LAG_INCOME, "Перевод на накопительный накануне",
+        transfer=True, pending=True)
+    add(SAVINGS, d_savings + timedelta(days=2), LAG_INCOME, "Зачисление с карты на следующий день",
+        transfer=True, pending=True)
+    # Окно поиска: расход в выписке, зачисление на карту уже загружено на следующий день.
+    add(CREDIT, d_credit, -LEAD_EXPENSE, "Перевод на дебетовую карту", transfer=True, pending=True)
+    add(CARD, d_credit + timedelta(days=1), LEAD_EXPENSE, "Зачисление с кредитной карты", transfer=True, pending=True)
+    # Приход в выписке, а списание той же суммы есть только на следующий день: парой не является.
+    add(SAVINGS, d_savings, NEXT_DAY_ONLY, "Поступление, списание только на следующий день")
+    add(CARD, d_savings + timedelta(days=1), -NEXT_DAY_ONLY, "Списание на следующий день после поступления")
+
     windows = {"cutoff_card": cutoff_card, "d_savings": d_savings, "d_credit": d_credit,
                "overlap_from": overlap_from, "start": start, "today": today}
     return ops, windows
@@ -218,19 +238,41 @@ def merge(db: list[Op], rows: list[Op]) -> list[Op]:
     return result
 
 
+def is_transfer_pair(a: Op, b: Op) -> bool:
+    """Приход в тот же день, что расход, или на следующий календарный день. Счета разные."""
+    if a.account == b.account or a.amount != -b.amount:
+        return False
+    expense, income = (a, b) if a.amount < 0 else (b, a)
+    return income.day == expense.day or income.day == expense.day + timedelta(days=1)
+
+
 def check_no_accidental_pairs(ops: list[Op]):
-    """Кроме задуманных переводов, ни одна пара (дата, модуль суммы) не должна выглядеть как перевод."""
+    """Кроме задуманных переводов, ни одна пара (дата, модуль суммы) не должна выглядеть как перевод.
+    У перевода ровно одна пара в окне поиска, иначе предложение не появится или появится лишнее."""
     groups = defaultdict(list)
     for o in ops:
         groups[(o.day, abs(o.amount))].append(o)
     for (day, amount), group in groups.items():
         neg = [o for o in group if o.amount < 0]
         pos = [o for o in group if o.amount > 0]
-        looks_like_pair = len(neg) == 1 and len(pos) == 1 and neg[0].account != pos[0].account
-        if looks_like_pair and not (neg[0].transfer and pos[0].transfer):
+        same_day_pair = len(neg) == 1 and len(pos) == 1 and neg[0].account != pos[0].account
+        if same_day_pair and not (neg[0].transfer and pos[0].transfer):
             raise SystemExit(f"Случайная пара на {day}: {amount}. Запустите с другим --seed.")
-        if any(o.transfer for o in group) and len(group) != 2:
+        if any(o.transfer for o in group) and not all(o.transfer for o in group):
+            raise SystemExit(f"Перевод на {day} смешан с обычной операцией {amount}. Запустите с другим --seed.")
+        if same_day_pair and len(group) != 2:
             raise SystemExit(f"Перевод на {day} неоднозначен ({len(group)} операций). Запустите с другим --seed.")
+
+    for o in ops:
+        if not o.transfer:
+            continue
+        mates = [other for other in ops if other is not o and other.transfer and is_transfer_pair(o, other)]
+        if len(mates) != 1:
+            raise SystemExit(f"У перевода {o.account} {o.day} {o.amount} пар: {len(mates)}.")
+        days = {o.day, o.day + timedelta(days=1)} if o.amount < 0 else {o.day, o.day - timedelta(days=1)}
+        window = [x for x in ops if abs(x.amount) == abs(o.amount) and x.day in days]
+        if len(window) != 2:
+            raise SystemExit(f"Окно перевода {o.day} {o.amount} содержит {len(window)} операций, ожидались 2.")
 
 
 def expected_report(ops: list[Op], first: date) -> dict:
@@ -398,7 +440,8 @@ def build_sql(ops: list[Op], loaded: list[Op], w: dict, email: str, password_has
         "-- Демо-данные lazy-ledger: пользователь, счета, категории, правила, операции, переводы, бюджеты.",
         f"-- Снимок на {w['today'].isoformat()} (период {w['start'].isoformat()} – {w['today'].isoformat()}).",
         f"-- Вход: {email} / demo-pass-123. Сформирован scripts/seed_demo.py, вручную не редактируйте.",
-        "-- Запуск: docker compose exec -T db psql -U lazyledger -d lazyledger < demo-data/seed.sql",
+        "-- Запуск: сервис seed в docker compose (после миграций Flyway).",
+        "-- Вручную: docker compose exec -T db psql -U lazyledger -d lazyledger < demo-data/seed.sql",
         "\\set ON_ERROR_STOP on",
         "BEGIN;",
         "DO $$ BEGIN",
@@ -452,7 +495,7 @@ def build_sql(ops: list[Op], loaded: list[Op], w: dict, email: str, password_has
 
 # ---- описание сценариев и самопроверка ------------------------------------------------------
 
-def scenario_readme(files, loaded, w) -> str:
+def scenario_readme(files, loaded, ops, w) -> str:
     lines = ["# Демо-выписки для проверки импорта", "",
              f"Сформировано для даты {w['today'].isoformat()}. Загружайте на странице «Импорт» по порядку.", ""]
     exp1 = expected_import([o for o in loaded if o.account == CARD], files["01-overlap-card.csv"][1])
@@ -467,22 +510,55 @@ def scenario_readme(files, loaded, w) -> str:
         f"- {two_old}: «Кофейня Surf Coffee» −250.00 куплена дважды, уже была в базе дважды. После импорта "
         "по-прежнему **две** операции (не четыре и не одна).",
         f"- {two_new}: «Метро поездка» −62.00 дважды в новой части файла. После импорта **две** новые операции.",
-        "- Повторная загрузка того же файла ничего не добавляет.", "",
+        "- Повторная загрузка того же файла ничего не добавляет.",
     ]
-    for name, title, kind in (("02-transfer-savings.csv", SAVINGS, "30 000"), ("03-transfer-credit.csv", CREDIT, "20 000")):
-        account, rows = files[name]
-        exp = expected_import([o for o in loaded if o.account == account], rows)
-        pair = next(o for o in rows if o.transfer and o.pending)
-        out_desc = "Перевод на накопительный счёт" if account == SAVINGS else "Погашение кредитной карты"
-        lines += [
-            f"## {name}: перевод между своими счетами", "",
-            f"Счёт: **{title}**. Списание «{out_desc}» −{kind} ₽ от {pair.day.isoformat()} уже загружено в "
-            f"«{CARD}»; зачисление приходит только в этом файле.", "",
-            f"- Ожидаемый отчёт: строк {exp['totalRows']}, добавлено **{exp['imported']}**, дублей 0.",
-            "- После импорта блок «Поиск переводов» найдёт **1** возможный перевод; «Проверить» → «Подтвердить».",
-            f"- Проверка: в отчёте за {pair.day:%Y-%m} доходы и расходы **уменьшаются на {kind} ₽** после "
-            "подтверждения: перевод не доход и не расход, хотя половины пришли в разных выписках.", "",
-        ]
+    lag_out = next(o for o in ops if o.amount == -LAG_INCOME)
+    lag_in = next(o for o in ops if o.amount == LAG_INCOME)
+    lead_out = next(o for o in ops if o.amount == -LEAD_EXPENSE)
+    lead_in = next(o for o in ops if o.amount == LEAD_EXPENSE)
+    late_in = next(o for o in ops if o.amount == NEXT_DAY_ONLY)
+    late_out = next(o for o in ops if o.amount == -NEXT_DAY_ONLY)
+    lines += [
+        f"- {lead_in.day.isoformat()}: зачисление {rub(LEAD_EXPENSE)} ₽ с кредитной карты уже есть в базе "
+        "(пара к расходу из выписки кредитки) и пропускается как дубль.", "",
+    ]
+
+    account, rows = files["02-transfer-savings.csv"]
+    exp = expected_import([o for o in loaded if o.account == account], rows)
+    same = next(o for o in rows if o.amount == TRANSFER_SAVINGS)
+    lines += [
+        "## 02-transfer-savings.csv: приход ищут на день раньше", "",
+        f"Счёт: **{SAVINGS}**.", "",
+        f"- Ожидаемый отчёт: строк {exp['totalRows']}, добавлено **{exp['imported']}**, дублей 0.",
+        f"- **{rub(TRANSFER_SAVINGS)} ₽**, {same.day.isoformat()}. Списание «Перевод на накопительный счёт» "
+        f"уже есть на «{CARD}» в тот же день; зачисление приходит в этом файле. Пара предлагается.",
+        f"- **{rub(LAG_INCOME)} ₽**. Зачисление {lag_in.day.isoformat()} («{lag_in.desc}»): списание "
+        f"с «{CARD}» уже есть накануне, {lag_out.day.isoformat()} («{lag_out.desc}»). "
+        "Приход ищут на день раньше — пара предлагается.",
+        f"- **{rub(NEXT_DAY_ONLY)} ₽**. Зачисление {late_in.day.isoformat()} («{late_in.desc}»): списание "
+        f"той же суммы с «{CARD}» есть только на следующий день, {late_out.day.isoformat()} "
+        f"(«{late_out.desc}»). Приход накануне расхода парой не является, перевод **не предлагается**.",
+        f"- После импорта блок «Поиск переводов» найдёт **2** возможных перевода "
+        f"({rub(TRANSFER_SAVINGS)} ₽ и {rub(LAG_INCOME)} ₽). {rub(NEXT_DAY_ONLY)} ₽ в списке не будет.",
+        "- «Подтвердить» уменьшает доход месяца зачисления и расход месяца списания на сумму перевода.", "",
+    ]
+
+    account, rows = files["03-transfer-credit.csv"]
+    exp = expected_import([o for o in loaded if o.account == account], rows)
+    same = next(o for o in rows if o.amount == TRANSFER_CREDIT)
+    lines += [
+        "## 03-transfer-credit.csv: расход ищут на день позже", "",
+        f"Счёт: **{CREDIT}**.", "",
+        f"- Ожидаемый отчёт: строк {exp['totalRows']}, добавлено **{exp['imported']}**, дублей 0.",
+        f"- **{rub(TRANSFER_CREDIT)} ₽**, {same.day.isoformat()}. Списание «Погашение кредитной карты» "
+        f"уже есть на «{CARD}» в тот же день; зачисление приходит в этом файле. Пара предлагается.",
+        f"- **{rub(LEAD_EXPENSE)} ₽**. Расход {lead_out.day.isoformat()} («{lead_out.desc}»): зачисление "
+        f"на «{CARD}» уже есть на следующий день, {lead_in.day.isoformat()} («{lead_in.desc}»). "
+        "Расход ищут на день позже — пара предлагается.",
+        f"- После импорта блок «Поиск переводов» найдёт **2** возможных перевода "
+        f"({rub(TRANSFER_CREDIT)} ₽ и {rub(LEAD_EXPENSE)} ₽).",
+        "- «Подтвердить» уменьшает доход месяца зачисления и расход месяца списания на сумму перевода.", "",
+    ]
     return "\n".join(lines)
 
 
@@ -520,18 +596,25 @@ def selfcheck(api: Api, ops, loaded, files, accounts, w):
             again = api.upload(accounts[CARD], name, csv_text(rows))
             assert_eq(f"{name}: повторная загрузка добавила", again["imported"], 0)
         else:
-            assert_eq(f"{name}: найдено переводов", len(found), 1)
-            pair = next(o for o in rows if o.transfer and o.pending)
-            month = f"{pair.day:%Y-%m}"
-            before = api.call("GET", f"/reports/monthly?month={month}")
-            api.call("POST", "/transfers", {"outgoingTransactionId": found[0]["outgoing"]["id"],
-                                            "incomingTransactionId": found[0]["incoming"]["id"]})
-            after = api.call("GET", f"/reports/monthly?month={month}")
-            amount = abs(pair.amount)
-            assert_eq(f"{name}: расходы месяца уменьшились на сумму перевода",
-                      Decimal(before["expense"]) - Decimal(after["expense"]), amount)
-            assert_eq(f"{name}: доходы месяца уменьшились на сумму перевода",
-                      Decimal(before["income"]) - Decimal(after["income"]), amount)
+            pending = sorted(abs(o.amount) for o in rows if o.transfer and o.pending)
+            got = sorted(abs(Decimal(s["outgoing"]["amount"])) for s in found)
+            assert_eq(f"{name}: суммы найденных переводов", got, pending)
+            assert_eq(f"{name}: списание только на следующий день не предложено",
+                      sum(1 for s in found if abs(Decimal(s["outgoing"]["amount"])) == NEXT_DAY_ONLY), 0)
+            for suggestion in found:
+                outgoing, incoming = suggestion["outgoing"], suggestion["incoming"]
+                out_month, in_month = outgoing["bookedOn"][:7], incoming["bookedOn"][:7]
+                before_out = api.call("GET", f"/reports/monthly?month={out_month}")
+                before_in = before_out if in_month == out_month else api.call("GET", f"/reports/monthly?month={in_month}")
+                api.call("POST", "/transfers", {"outgoingTransactionId": outgoing["id"],
+                                                "incomingTransactionId": incoming["id"]})
+                after_out = api.call("GET", f"/reports/monthly?month={out_month}")
+                after_in = after_out if in_month == out_month else api.call("GET", f"/reports/monthly?month={in_month}")
+                amount = abs(Decimal(outgoing["amount"]))
+                assert_eq(f"{name}: расход {out_month} уменьшился на {amount}",
+                          Decimal(before_out["expense"]) - Decimal(after_out["expense"]), amount)
+                assert_eq(f"{name}: доход {in_month} уменьшился на {amount}",
+                          Decimal(before_in["income"]) - Decimal(after_in["income"]), amount)
 
     for first in iter_months(w["start"], w["today"]):
         want = expected_report(ops, first)
@@ -571,7 +654,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     for name, (_, rows) in files.items():
         (out / name).write_text(csv_text(rows), encoding="utf-8")
-    (out / "README.md").write_text(scenario_readme(files, loaded, w), encoding="utf-8")
+    (out / "README.md").write_text(scenario_readme(files, loaded, ops, w), encoding="utf-8")
 
     if args.sql:
         sql_path = Path(args.sql)

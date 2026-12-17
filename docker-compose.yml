@@ -28,13 +28,40 @@ services:
         condition: service_healthy
     ports:
       - "8080:8080"
+    # Порт открывается после старта приложения, то есть после миграций Flyway.
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'echo > /dev/tcp/127.0.0.1/8080'"]
+      interval: 5s
+      timeout: 3s
+      retries: 36
+      start_period: 30s
+
+  # seed.sql вставляет в таблицы Flyway, поэтому его нельзя класть в
+  # docker-entrypoint-initdb.d: тот каталог выполняется при создании тома,
+  # когда схемы ещё нет. Сервис стартует после healthcheck бэкенда и сразу завершается.
+  seed:
+    image: postgres:16-alpine
+    environment:
+      PGHOST: db
+      PGUSER: lazyledger
+      PGDATABASE: lazyledger
+      PGPASSWORD: ${DB_PASSWORD:-lazyledger}
+    volumes:
+      - ./demo-data/seed.sql:/seed.sql:ro
+      - ./demo-data/load-seed.sh:/load-seed.sh:ro
+    entrypoint: ["/bin/sh", "/load-seed.sh"]
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: "no"
 
   frontend:
     build:
       context: .
       dockerfile: frontend/Dockerfile
     depends_on:
-      - backend
+      seed:
+        condition: service_completed_successfully
     ports:
       - "3000:80"
 
