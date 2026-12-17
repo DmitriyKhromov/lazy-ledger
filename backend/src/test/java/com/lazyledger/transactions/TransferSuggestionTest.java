@@ -59,11 +59,59 @@ class TransferSuggestionTest extends IntegrationTestBase {
     }
 
     @Test
-    @DisplayName("TRF-001: разные даты — предложения нет")
-    void differentDates() throws Exception {
+    @DisplayName("TRF-001: расход 10 сентября и приход 11 сентября — одно предложение; после подтверждения отчёт без этих 5000")
+    void incomingNextDay() throws Exception {
+        var s = setup();
+        UUID out = insertTx(s.user(), s.a(), s.impA(), "2026-09-10", "-5000", "Перевод");
+        UUID in = insertTx(s.user(), s.b(), s.impB(), "2026-09-11", "5000", "Пополнение");
+        get(s.user().token(), "/api/transfers/suggestions").andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].outgoing.id").value(out.toString()))
+                .andExpect(jsonPath("$[0].incoming.id").value(in.toString()));
+        get(s.user().token(), "/api/transfers/suggestions?importId=" + s.impA())
+                .andExpect(jsonPath("$", hasSize(1)));
+        get(s.user().token(), "/api/transfers/suggestions?importId=" + s.impB())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].outgoing.id").value(out.toString()));
+
+        get(s.user().token(), "/api/reports/monthly?month=2026-09")
+                .andExpect(jsonPath("$.income").value("5000.00"))
+                .andExpect(jsonPath("$.expense").value("5000.00"));
+        post(s.user().token(), "/api/transfers", body("outgoingTransactionId", out, "incomingTransactionId", in))
+                .andExpect(status().isCreated());
+        get(s.user().token(), "/api/reports/monthly?month=2026-09")
+                .andExpect(jsonPath("$.income").value("0.00"))
+                .andExpect(jsonPath("$.expense").value("0.00"));
+    }
+
+    @Test
+    @DisplayName("TRF-001: расход на ту же сумму на следующий день после прихода остаётся покупкой")
+    void expenseAfterIncomeStaysPurchase() throws Exception {
+        var s = setup();
+        insertTx(s.user(), s.b(), s.impB(), "2026-09-10", "5000", "Поступление");
+        insertTx(s.user(), s.a(), s.impA(), "2026-09-11", "-5000", "Покупка");
+        get(s.user().token(), "/api/transfers/suggestions").andExpect(jsonPath("$", hasSize(0)));
+        get(s.user().token(), "/api/reports/monthly?month=2026-09")
+                .andExpect(jsonPath("$.income").value("5000.00"))
+                .andExpect(jsonPath("$.expense").value("5000.00"));
+    }
+
+    @Test
+    @DisplayName("TRF-001: приход через два дня — предложения нет")
+    void twoDaysApart() throws Exception {
         var s = setup();
         insertTx(s.user(), s.a(), s.impA(), "2026-09-10", "-5000", "X");
-        insertTx(s.user(), s.b(), s.impB(), "2026-09-11", "5000", "Y");
+        insertTx(s.user(), s.b(), s.impB(), "2026-09-12", "5000", "Y");
+        get(s.user().token(), "/api/transfers/suggestions").andExpect(jsonPath("$", hasSize(0)));
+    }
+
+    @Test
+    @DisplayName("TRF-001: второе зачисление на следующий день — предложения нет")
+    void nextDayAmbiguity() throws Exception {
+        var s = setup();
+        insertTx(s.user(), s.a(), s.impA(), "2026-09-10", "-5000", "X");
+        insertTx(s.user(), s.b(), s.impB(), "2026-09-10", "5000", "Y");
+        insertTx(s.user(), s.c(), s.impC(), "2026-09-11", "5000", "Z");
         get(s.user().token(), "/api/transfers/suggestions").andExpect(jsonPath("$", hasSize(0)));
     }
 

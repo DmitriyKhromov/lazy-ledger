@@ -78,23 +78,31 @@ public interface TransactionRepository
                                 @Param("categoryId") UUID categoryId);
 
     /**
-     * Кандидаты в переводы (TRF-001): операции одной даты с противоположными суммами на разных счетах, не
-     * состоящие в переводах. Условие на число операций группы (дата, модуль суммы) исключает неоднозначные
-     * случаи: в группе должны быть ровно эти две операции.
+     * Кандидаты в переводы (TRF-001): расход и приход с противоположными суммами на разных счетах, не
+     * состоящие в переводах. Приход в тот же день или на следующий календарный день. В окне каждой половины
+     * (расход — этот день и следующий, приход — этот день и предыдущий) должны быть ровно эти две операции.
      */
     @Query("""
             select o, i from TransactionEntity o, TransactionEntity i
             where o.userId = :userId and i.userId = :userId
-              and o.amount < 0 and i.amount = -o.amount and i.bookedOn = o.bookedOn
+              and o.amount < 0 and i.amount = -o.amount
+              and (i.bookedOn = o.bookedOn or i.bookedOn = o.bookedOn + 1 day)
               and i.accountId <> o.accountId
               and not exists (select 1 from TransferEntity tr
                               where tr.outgoingTransactionId = o.id or tr.incomingTransactionId = o.id
                                  or tr.outgoingTransactionId = i.id or tr.incomingTransactionId = i.id)
               and (select count(x) from TransactionEntity x
-                   where x.userId = :userId and x.bookedOn = o.bookedOn
+                   where x.userId = :userId
+                     and (x.bookedOn = o.bookedOn or x.bookedOn = o.bookedOn + 1 day)
                      and (x.amount = o.amount or x.amount = i.amount)
                      and not exists (select 1 from TransferEntity trx
                                      where trx.outgoingTransactionId = x.id or trx.incomingTransactionId = x.id)) = 2
+              and (select count(y) from TransactionEntity y
+                   where y.userId = :userId
+                     and (y.bookedOn = i.bookedOn or y.bookedOn = i.bookedOn - 1 day)
+                     and (y.amount = o.amount or y.amount = i.amount)
+                     and not exists (select 1 from TransferEntity ytr
+                                     where ytr.outgoingTransactionId = y.id or ytr.incomingTransactionId = y.id)) = 2
             order by o.bookedOn desc, o.id asc""")
     List<Object[]> findTransferCandidates(@Param("userId") UUID userId);
 
