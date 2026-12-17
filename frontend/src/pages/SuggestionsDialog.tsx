@@ -79,8 +79,9 @@ export default function SuggestionsDialog({ open, onClose, onChanged, importId }
           <Table size="small" aria-label="Предложения переводов">
             <TableHead>
               <TableRow>
-                <TableCell>Дата</TableCell>
+                <TableCell>Дата списания</TableCell>
                 <TableCell>Откуда</TableCell>
+                <TableCell>Дата зачисления</TableCell>
                 <TableCell>Куда</TableCell>
                 <TableCell align="right">Сумма</TableCell>
                 <TableCell />
@@ -93,6 +94,7 @@ export default function SuggestionsDialog({ open, onClose, onChanged, importId }
                   <TableCell>
                     {s.outgoing.accountName}: {s.outgoing.description}
                   </TableCell>
+                  <TableCell>{formatDate(s.incoming.bookedOn)}</TableCell>
                   <TableCell>
                     {s.incoming.accountName}: {s.incoming.description}
                   </TableCell>

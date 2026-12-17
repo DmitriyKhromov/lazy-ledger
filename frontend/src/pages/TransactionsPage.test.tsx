@@ -232,6 +232,55 @@ describe('UI-005: операции', () => {
     expect(await within(dialog).findByText(/Предложений нет/)).toBeInTheDocument();
   });
 
+  it('диалог предложений: расход 10.09.2026 и приход 11.09.2026 — в строке обе даты', async () => {
+    const out = tx({ id: 't1', description: 'Перевод на накопительный', amount: '-5000.00', bookedOn: '2026-09-10' });
+    const inc = tx({
+      id: 't2',
+      description: 'Пополнение',
+      amount: '5000.00',
+      accountId: 'a2',
+      accountName: 'Накопительный',
+      bookedOn: '2026-09-11',
+    });
+    mockApi({
+      ...base,
+      'GET /api/transactions': { body: txPage([out]) },
+      'GET /api/transfers/suggestions': { body: [{ outgoing: out, incoming: inc }] },
+    });
+    renderApp(<TransactionsPage />);
+    await screen.findByText('Перевод на накопительный');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Найти переводы' }));
+    const dialog = await screen.findByRole('dialog');
+    const row = (await within(dialog).findByText(/Накопительный: Пополнение/)).closest('tr')!;
+    expect(row).toHaveTextContent('10.09.2026');
+    expect(row).toHaveTextContent('11.09.2026');
+  });
+
+  it('диалог предложений: обе операции в один день — в строке две даты 10.09.2026', async () => {
+    const out = tx({ id: 't1', description: 'Перевод на накопительный', amount: '-5000.00', bookedOn: '2026-09-10' });
+    const inc = tx({
+      id: 't2',
+      description: 'Пополнение',
+      amount: '5000.00',
+      accountId: 'a2',
+      accountName: 'Накопительный',
+      bookedOn: '2026-09-10',
+    });
+    mockApi({
+      ...base,
+      'GET /api/transactions': { body: txPage([out]) },
+      'GET /api/transfers/suggestions': { body: [{ outgoing: out, incoming: inc }] },
+    });
+    renderApp(<TransactionsPage />);
+    await screen.findByText('Перевод на накопительный');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Найти переводы' }));
+    const dialog = await screen.findByRole('dialog');
+    const row = (await within(dialog).findByText(/Накопительный: Пополнение/)).closest('tr')!;
+    expect(within(row).getAllByText('10.09.2026')).toHaveLength(2);
+  });
+
   it('фильтры отправляются на сервер; поиск уходит с задержкой', async () => {
     const api = mockApi({ ...base, 'GET /api/transactions': { body: txPage([tx()]) } });
     renderApp(<TransactionsPage />);
