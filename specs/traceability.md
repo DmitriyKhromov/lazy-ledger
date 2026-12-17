@@ -66,7 +66,7 @@
 | UI-002 | Счета | `/accounts` | `AccountsPage.test.tsx` | проверено |
 | UI-003 | Категории и правила | `/categories` | `CategoriesPage.test.tsx`, `RulesTab.test.tsx` | проверено |
 | UI-004 | Импорт, поиск переводов после загрузки | `/import` | `ImportPage.test.tsx` | проверено |
-| UI-005 | Операции | `/transactions` | `TransactionsPage.test.tsx` | проверено |
+| UI-005 | Операции, даты обеих половин в диалоге переводов | `/transactions` | `TransactionsPage.test.tsx` | спека |
 | UI-006 | Бюджет | `/budget` | `BudgetPage.test.tsx` | проверено |
 | UI-007 | Отчёт за месяц | `/report` | `ReportPage.test.tsx` | проверено |
 | UI-008 | Тема оформления | шапка, `/login`, `/register` | `theme.test.tsx` | проверено |
