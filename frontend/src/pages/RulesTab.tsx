@@ -28,10 +28,16 @@ import { useLoad } from '../hooks';
 
 type Rule = Schemas['Rule'];
 
-export default function RulesTab() {
+export default function RulesTab({ accountId = '' }: { accountId?: string }) {
   const notify = useNotify();
-  const rules = useLoad(() => unwrap(api.GET('/rules')), []);
-  const categories = useLoad(() => unwrap(api.GET('/categories')), []);
+  const rules = useLoad(
+    () => unwrap(api.GET('/rules', { params: { query: { accountId: accountId || undefined } } })),
+    [accountId],
+  );
+  const categories = useLoad(
+    () => unwrap(api.GET('/categories', { params: { query: { accountId: accountId || undefined } } })),
+    [accountId],
+  );
   const [editing, setEditing] = useState<Rule | 'new' | null>(null);
   const [categoryId, setCategoryId] = useState('');
   const [deleting, setDeleting] = useState<Rule | null>(null);
@@ -50,7 +56,9 @@ export default function RulesTab() {
       throw new ApiError(0, 'VALIDATION_ERROR', 'Выберите категорию');
     }
     if (editing === 'new') {
-      await unwrap(api.POST('/rules', { body: { pattern, categoryId } }));
+      await unwrap(
+        api.POST('/rules', { body: accountId ? { pattern, categoryId, accountId } : { pattern, categoryId } }),
+      );
       notify('Правило создано', 'success');
     } else if (editing) {
       await unwrap(
@@ -68,7 +76,7 @@ export default function RulesTab() {
     if (target < 0 || target >= ids.length) return;
     [ids[index], ids[target]] = [ids[target], ids[index]];
     try {
-      await unwrap(api.PUT('/rules/order', { body: { ruleIds: ids } }));
+      await unwrap(api.PUT('/rules/order', { body: accountId ? { ruleIds: ids, accountId } : { ruleIds: ids } }));
       rules.reload();
     } catch (e) {
       notify(errorMessage(e), 'error');
@@ -93,7 +101,7 @@ export default function RulesTab() {
   async function apply() {
     setBusy(true);
     try {
-      const result = await unwrap(api.POST('/rules/apply', { body: {} }));
+      const result = await unwrap(api.POST('/rules/apply', { body: accountId ? { accountId } : {} }));
       setApplyResult(result.categorized);
     } catch (e) {
       notify(errorMessage(e), 'error');

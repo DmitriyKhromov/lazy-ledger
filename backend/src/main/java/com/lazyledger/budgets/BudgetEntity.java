@@ -20,8 +20,11 @@ public class BudgetEntity {
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
-    @Column(name = "user_id", nullable = false, updatable = false)
+    @Column(name = "user_id", updatable = false)
     private UUID userId;
+
+    @Column(name = "account_id", updatable = false)
+    private UUID accountId;
 
     @Column(name = "category_id", nullable = false, updatable = false)
     private UUID categoryId;
@@ -43,6 +46,14 @@ public class BudgetEntity {
 
     public UUID getId() {
         return id;
+    }
+
+    public UUID getUserId() {
+        return userId;
+    }
+
+    public UUID getAccountId() {
+        return accountId;
     }
 
     public UUID getCategoryId() {

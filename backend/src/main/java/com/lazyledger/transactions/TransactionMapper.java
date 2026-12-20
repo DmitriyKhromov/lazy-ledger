@@ -32,9 +32,9 @@ public class TransactionMapper {
         if (list.isEmpty()) {
             return List.of();
         }
-        Map<UUID, String> accountNames = accounts.findByUserId(userId).stream()
+        Map<UUID, String> accountNames = accounts.findAccessible(userId).stream()
                 .collect(Collectors.toMap(AccountEntity::getId, AccountEntity::getName));
-        Map<UUID, String> categoryNames = categories.findByUserId(userId).stream()
+        Map<UUID, String> categoryNames = categories.findAccessible(userId).stream()
                 .collect(Collectors.toMap(CategoryEntity::getId, CategoryEntity::getName));
         List<UUID> ids = list.stream().map(TransactionEntity::getId).toList();
         Map<UUID, UUID> transferByTransaction = new HashMap<>();

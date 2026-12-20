@@ -67,7 +67,7 @@ describe('UI-007: отчёт за месяц', () => {
   afterEach(() => vi.useRealTimers());
 
   it('карточки доходов, расходов и итога', async () => {
-    const api = mockApi({ 'GET /api/reports/monthly': { body: report } });
+    const api = mockApi({ 'GET /api/accounts': { body: [] }, 'GET /api/reports/monthly': { body: report } });
     renderApp(<ReportPage />);
 
     await screen.findByTestId('summary-Доходы');
@@ -78,7 +78,7 @@ describe('UI-007: отчёт за месяц', () => {
   });
 
   it('баннер «3 операции без категории» со ссылкой на операции месяца', async () => {
-    mockApi({ 'GET /api/reports/monthly': { body: report } });
+    mockApi({ 'GET /api/accounts': { body: [] }, 'GET /api/reports/monthly': { body: report } });
     renderApp(<ReportPage />);
 
     expect(await screen.findByText(/3 операции без категории/)).toBeInTheDocument();
@@ -89,7 +89,7 @@ describe('UI-007: отчёт за месяц', () => {
   });
 
   it('разбивка расходов: доли, бюджет, остаток; превышение выделено', async () => {
-    mockApi({ 'GET /api/reports/monthly': { body: report } });
+    mockApi({ 'GET /api/accounts': { body: [] }, 'GET /api/reports/monthly': { body: report } });
     renderApp(<ReportPage />);
 
     const table = await screen.findByRole('table', { name: 'Разбивка: Расходы по категориям' });
@@ -109,7 +109,7 @@ describe('UI-007: отчёт за месяц', () => {
   });
 
   it('блок доходов и диаграмма «Факт и бюджет»', async () => {
-    mockApi({ 'GET /api/reports/monthly': { body: report } });
+    mockApi({ 'GET /api/accounts': { body: [] }, 'GET /api/reports/monthly': { body: report } });
     renderApp(<ReportPage />);
 
     expect(await screen.findByRole('table', { name: 'Разбивка: Доходы по категориям' })).toBeInTheDocument();
@@ -117,7 +117,7 @@ describe('UI-007: отчёт за месяц', () => {
   });
 
   it('пустой месяц: вместо диаграмм сообщение', async () => {
-    mockApi({ 'GET /api/reports/monthly': { body: emptyReport } });
+    mockApi({ 'GET /api/accounts': { body: [] }, 'GET /api/reports/monthly': { body: emptyReport } });
     renderApp(<ReportPage />);
 
     expect(await screen.findByText('Нет операций за этот месяц')).toBeInTheDocument();
@@ -127,7 +127,7 @@ describe('UI-007: отчёт за месяц', () => {
   });
 
   it('переключение месяца запрашивает отчёт за другой месяц', async () => {
-    const api = mockApi({ 'GET /api/reports/monthly': { body: emptyReport } });
+    const api = mockApi({ 'GET /api/accounts': { body: [] }, 'GET /api/reports/monthly': { body: emptyReport } });
     renderApp(<ReportPage />);
     await screen.findByText('Нет операций за этот месяц');
 
@@ -136,5 +136,40 @@ describe('UI-007: отчёт за месяц', () => {
     await screen.findByText('Нет операций за этот месяц');
     const months = api.find('GET', '/api/reports/monthly').map((c) => c.query.get('month'));
     expect(months).toContain('2026-08');
+  });
+
+  it('переключатель контура запрашивает отчёт общего счёта', async () => {
+    const shared = {
+      id: 's1',
+      name: 'Семья',
+      kind: 'SHARED',
+      transactionCount: 0,
+      ownerEmails: ['a@example.com'],
+      partnerEmail: null,
+      unreadChangeCount: 0,
+      pendingInvitation: null,
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const api = mockApi({
+      'GET /api/accounts': { body: [shared] },
+      'GET /api/reports/monthly': (call) =>
+        call.query.get('accountId') === 's1' ? { body: emptyReport } : { body: report },
+    });
+    renderApp(<ReportPage />);
+    await screen.findByText(/3 операции без категории/);
+
+    await userEvent.click(screen.getByRole('combobox', { name: 'Контур' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Семья' }));
+
+    expect(await screen.findByText('Нет операций за этот месяц')).toBeInTheDocument();
+    expect(api.find('GET', '/api/reports/monthly').some((c) => c.query.get('accountId') === 's1')).toBe(true);
+  });
+
+  it('подпись «Контур» поднята, когда выбраны «Личные»', async () => {
+    mockApi({ 'GET /api/accounts': { body: [] }, 'GET /api/reports/monthly': { body: report } });
+    renderApp(<ReportPage />);
+
+    expect(await screen.findByRole('combobox', { name: 'Контур' })).toHaveTextContent('Личные');
+    expect(screen.getByText('Контур', { selector: 'label' })).toHaveAttribute('data-shrink', 'true');
   });
 });

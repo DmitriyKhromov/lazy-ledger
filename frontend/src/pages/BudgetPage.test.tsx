@@ -45,6 +45,7 @@ describe('UI-006: бюджет', () => {
   it('по умолчанию текущий месяц; строки, итоги и выделение перерасхода', async () => {
     const api = mockApi({
       'GET /api/budgets/2026-09': { body: budget },
+      'GET /api/accounts': { body: [] },
       'GET /api/categories': { body: categories },
     });
     renderApp(<BudgetPage />);
@@ -71,6 +72,7 @@ describe('UI-006: бюджет', () => {
       'GET /api/budgets/2026-10': {
         body: { month: '2026-10', items: [], totals: { budget: '0.00', spent: '0.00', remaining: '0.00' } },
       },
+      'GET /api/accounts': { body: [] },
       'GET /api/categories': { body: categories },
     });
     renderApp(<BudgetPage />);
@@ -85,6 +87,7 @@ describe('UI-006: бюджет', () => {
   it('редактирование суммы по месту отправляет PUT', async () => {
     const api = mockApi({
       'GET /api/budgets/2026-09': { body: budget },
+      'GET /api/accounts': { body: [] },
       'GET /api/categories': { body: categories },
       'PUT /api/budgets/2026-09/c2': { body: { ...budget.items[0], amount: '12000.00' } },
     });
@@ -101,6 +104,7 @@ describe('UI-006: бюджет', () => {
   it('добавление строки: категории только расходов, ещё не имеющие бюджета', async () => {
     const api = mockApi({
       'GET /api/budgets/2026-09': { body: budget },
+      'GET /api/accounts': { body: [] },
       'GET /api/categories': { body: categories },
       'PUT /api/budgets/2026-09/c4': {
         body: {
@@ -132,6 +136,7 @@ describe('UI-006: бюджет', () => {
   it('удаление строки бюджета', async () => {
     const api = mockApi({
       'GET /api/budgets/2026-09': { body: budget },
+      'GET /api/accounts': { body: [] },
       'GET /api/categories': { body: categories },
       'DELETE /api/budgets/2026-09/c3': { status: 204 },
     });
@@ -142,5 +147,47 @@ describe('UI-006: бюджет', () => {
     await screen.findByText('Бюджет удалён');
     expect(api.find('DELETE', '/api/budgets/2026-09/c3')).toHaveLength(1);
     expect(within(screen.getByRole('table', { name: 'Бюджет по категориям' })).getAllByRole('row').length).toBeGreaterThan(1);
+  });
+
+  it('переключатель контура запрашивает бюджет общего счёта', async () => {
+    const shared = {
+      id: 's1',
+      name: 'Семья',
+      kind: 'SHARED',
+      transactionCount: 0,
+      ownerEmails: ['a@example.com'],
+      partnerEmail: null,
+      unreadChangeCount: 0,
+      pendingInvitation: null,
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const api = mockApi({
+      'GET /api/accounts': { body: [shared] },
+      'GET /api/categories': { body: categories },
+      'GET /api/budgets/2026-09': (call) =>
+        call.query.get('accountId') === 's1'
+          ? { body: { month: '2026-09', items: [], totals: { budget: '0.00', spent: '0.00', remaining: '0.00' } } }
+          : { body: budget },
+    });
+    renderApp(<BudgetPage />);
+    await screen.findByText('Еда', { selector: 'td' });
+
+    await userEvent.click(screen.getByRole('combobox', { name: 'Контур' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Семья' }));
+
+    expect(await screen.findByText('На этот месяц бюджет не задан')).toBeInTheDocument();
+    expect(api.find('GET', '/api/budgets/2026-09').some((c) => c.query.get('accountId') === 's1')).toBe(true);
+  });
+
+  it('подпись «Контур» поднята, когда выбраны «Личные»', async () => {
+    mockApi({
+      'GET /api/budgets/2026-09': { body: budget },
+      'GET /api/accounts': { body: [] },
+      'GET /api/categories': { body: categories },
+    });
+    renderApp(<BudgetPage />);
+
+    expect(await screen.findByRole('combobox', { name: 'Контур' })).toHaveTextContent('Личные');
+    expect(screen.getByText('Контур', { selector: 'label' })).toHaveAttribute('data-shrink', 'true');
   });
 });

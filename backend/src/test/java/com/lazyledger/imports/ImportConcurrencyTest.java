@@ -51,4 +51,30 @@ class ImportConcurrencyTest extends IntegrationTestBase {
         assertThat(jdbc.queryForObject("select sum(imported) from imports where account_id = ?", Long.class, account))
                 .isEqualTo(2000L);
     }
+
+    @Test
+    @DisplayName("IMP-007: два владельца одновременно загружают один файл в общий счёт без дублей")
+    void twoOwnersParallelImport() throws Exception {
+        var owner = newUser();
+        var partner = newUser();
+        UUID account = createSharedAccount(owner, "Семья");
+        inviteAndAccept(owner, partner, account);
+        String content = HEADER + "2026-09-10;-10.00;Кофе\n2026-09-11;-20.00;Чай\n";
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch start = new CountDownLatch(1);
+        Future<Integer> first = pool.submit(() -> {
+            start.await();
+            return importCsv(owner, account, content).andReturn().getResponse().getStatus();
+        });
+        Future<Integer> second = pool.submit(() -> {
+            start.await();
+            return importCsv(partner, account, content).andReturn().getResponse().getStatus();
+        });
+        start.countDown();
+        assertThat(first.get()).isEqualTo(201);
+        assertThat(second.get()).isEqualTo(201);
+        pool.shutdown();
+        assertThat(countTransactions(account)).isEqualTo(2);
+    }
 }

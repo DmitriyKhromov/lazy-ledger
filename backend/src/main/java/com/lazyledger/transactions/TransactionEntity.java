@@ -19,9 +19,6 @@ public class TransactionEntity {
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
-    @Column(name = "user_id", nullable = false, updatable = false)
-    private UUID userId;
-
     @Column(name = "account_id", nullable = false, updatable = false)
     private UUID accountId;
 
@@ -46,9 +43,7 @@ public class TransactionEntity {
     protected TransactionEntity() {
     }
 
-    public TransactionEntity(UUID userId, UUID accountId, UUID importId, LocalDate bookedOn,
-                             BigDecimal amount, String description) {
-        this.userId = userId;
+    public TransactionEntity(UUID accountId, UUID importId, LocalDate bookedOn, BigDecimal amount, String description) {
         this.accountId = accountId;
         this.importId = importId;
         this.bookedOn = bookedOn;
@@ -58,10 +53,6 @@ public class TransactionEntity {
 
     public UUID getId() {
         return id;
-    }
-
-    public UUID getUserId() {
-        return userId;
     }
 
     public UUID getAccountId() {

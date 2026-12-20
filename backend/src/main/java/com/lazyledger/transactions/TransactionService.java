@@ -1,6 +1,9 @@
 package com.lazyledger.transactions;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.lazyledger.accounts.AccountAccess;
+import com.lazyledger.accounts.AccountEntity;
+import com.lazyledger.accounts.ChangeLogService;
 import com.lazyledger.categories.CategoryEntity;
 import com.lazyledger.categories.CategoryService;
 import com.lazyledger.categories.CategoryType;
@@ -14,13 +17,10 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -45,7 +45,6 @@ public class TransactionService {
                                   int totalPages) {
     }
 
-    /** Тело запроса смены категории: ключ categoryId обязателен, значение может быть null. */
     public record SetCategoryRequest(JsonNode categoryId) {
     }
 
@@ -59,13 +58,18 @@ public class TransactionService {
     private final TransferRepository transfers;
     private final CategoryService categoryService;
     private final TransactionMapper mapper;
+    private final AccountAccess access;
+    private final ChangeLogService changeLog;
 
     public TransactionService(TransactionRepository transactions, TransferRepository transfers,
-                              CategoryService categoryService, TransactionMapper mapper) {
+                              CategoryService categoryService, TransactionMapper mapper, AccountAccess access,
+                              ChangeLogService changeLog) {
         this.transactions = transactions;
         this.transfers = transfers;
         this.categoryService = categoryService;
         this.mapper = mapper;
+        this.access = access;
+        this.changeLog = changeLog;
     }
 
     /** TRX-001, NFR-006. */
@@ -90,6 +94,17 @@ public class TransactionService {
         }
         f.check();
 
+        if (filter.categoryId() != null) {
+            try {
+                categoryService.findAccessible(userId, filter.categoryId());
+            } catch (ApiException e) {
+                if (e.status().value() == 404) {
+                    return new TransactionPage(List.of(), pageNumber, pageSize, 0, 0);
+                }
+                throw e;
+            }
+        }
+
         Sort.Direction direction = Sort.Direction.fromString(matcher.group(2));
         Sort order = Sort.by(direction, matcher.group(1)).and(Sort.by(direction, "id"));
         Page<TransactionEntity> result = transactions.findAll(
@@ -101,12 +116,15 @@ public class TransactionService {
     /** TRX-002. */
     public TransactionDto setCategory(UUID userId, UUID id, SetCategoryRequest request) {
         UUID categoryId = parseCategoryId(request == null ? null : request.categoryId());
-        TransactionEntity transaction = transactions.findByUserIdAndIdIn(userId, List.of(id)).stream()
+        TransactionEntity transaction = transactions.findAccessibleByIdIn(userId, List.of(id)).stream()
                 .findFirst().orElseThrow(ApiException::notFound);
-        CategoryEntity category = categoryId == null ? null : categoryService.find(userId, categoryId);
+        AccountEntity account = access.requireAccessible(userId, transaction.getAccountId());
+        CategoryEntity category = categoryId == null ? null
+                : categoryService.findForAccount(userId, categoryId, account);
         Set<UUID> transferred = transferredIds(List.of(id));
         assign(transaction, category, transferred);
         transactions.saveAndFlush(transaction);
+        logCategorize(userId, account, category, 1);
         return mapper.toDto(userId, transaction);
     }
 
@@ -124,17 +142,51 @@ public class TransactionService {
         }
         f.check();
 
-        List<TransactionEntity> found = transactions.findByUserIdAndIdIn(userId, ids);
+        List<TransactionEntity> found = transactions.findAccessibleByIdIn(userId, ids);
         if (found.size() != ids.size()) {
             throw ApiException.notFound();
         }
-        CategoryEntity category = categoryId == null ? null : categoryService.find(userId, categoryId);
+        Set<UUID> accountIds = new HashSet<>();
+        boolean anyShared = false;
+        boolean anyPersonal = false;
+        AccountEntity sharedAccount = null;
+        for (TransactionEntity transaction : found) {
+            accountIds.add(transaction.getAccountId());
+            AccountEntity account = access.requireAccessible(userId, transaction.getAccountId());
+            if (account.isShared()) {
+                anyShared = true;
+                sharedAccount = account;
+            } else {
+                anyPersonal = true;
+            }
+        }
+        if (anyShared && anyPersonal) {
+            throw ApiException.validation("transactionIds", "Операции в одном запросе должны быть из одного контура");
+        }
+        if (anyShared && accountIds.size() != 1) {
+            throw ApiException.validation("transactionIds", "Операции в одном запросе должны быть из одного контура");
+        }
+        AccountEntity contourAccount = anyShared ? sharedAccount
+                : access.requireAccessible(userId, found.get(0).getAccountId());
+        CategoryEntity category = categoryId == null ? null
+                : categoryService.findForAccount(userId, categoryId, contourAccount);
         Set<UUID> transferred = transferredIds(ids);
         for (TransactionEntity transaction : found) {
             assign(transaction, category, transferred);
         }
         transactions.saveAllAndFlush(found);
+        logCategorize(userId, contourAccount, category, found.size());
         return new CategorizeResult(found.size());
+    }
+
+    private void logCategorize(UUID userId, AccountEntity account, CategoryEntity category, int count) {
+        if (!account.isShared()) {
+            return;
+        }
+        String summary = category == null
+                ? "Сброшена категория у " + count + " операций"
+                : "Назначена категория «" + category.getName() + "» у " + count + " операций";
+        changeLog.record(account, userId, "TRANSACTION_CATEGORIZED", summary, null, count);
     }
 
     private void assign(TransactionEntity transaction, CategoryEntity category, Set<UUID> transferred) {
@@ -161,7 +213,6 @@ public class TransactionService {
         return result;
     }
 
-    /** Ключ categoryId обязателен: {@code null} в Java означает отсутствие ключа, NullNode означает сброс. */
     private static UUID parseCategoryId(JsonNode node) {
         if (node == null) {
             throw ApiException.validation("categoryId", "Поле обязательно (UUID или null)");
@@ -179,10 +230,15 @@ public class TransactionService {
         }
     }
 
-    private static Specification<TransactionEntity> specification(UUID userId, Filter filter) {
+    private Specification<TransactionEntity> specification(UUID userId, Filter filter) {
+        List<UUID> accessible = access.accessibleIds(userId);
         return (root, query, cb) -> {
             List<Predicate> p = new ArrayList<>();
-            p.add(cb.equal(root.get("userId"), userId));
+            if (accessible.isEmpty()) {
+                p.add(cb.disjunction());
+            } else {
+                p.add(root.get("accountId").in(accessible));
+            }
             if (filter.accountId() != null) {
                 p.add(cb.equal(root.get("accountId"), filter.accountId()));
             }

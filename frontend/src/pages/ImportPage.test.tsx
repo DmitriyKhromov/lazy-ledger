@@ -4,13 +4,26 @@ import { describe, expect, it } from 'vitest';
 import { mockApi, problem, renderApp, tx } from '../test/utils';
 import ImportPage from './ImportPage';
 
-const accounts = [{ id: 'a1', name: 'Карта', transactionCount: 0, createdAt: '2026-01-01T00:00:00Z' }];
+const accounts = [
+  {
+    id: 'a1',
+    name: 'Карта',
+    kind: 'PERSONAL',
+    transactionCount: 0,
+    ownerEmails: ['a@example.com'],
+    partnerEmail: null,
+    unreadChangeCount: 0,
+    pendingInvitation: null,
+    createdAt: '2026-01-01T00:00:00Z',
+  },
+];
 
 const report = {
   id: 'i1',
   accountId: 'a1',
   accountName: 'Карта',
   fileName: 'statement.csv',
+  importedByEmail: 'a@example.com',
   createdAt: '2026-09-30T10:00:00Z',
   periodFrom: '2026-09-01',
   periodTo: '2026-09-30',
@@ -126,6 +139,48 @@ describe('UI-004: импорт', () => {
     const history = await screen.findByRole('table', { name: 'История импортов' });
     expect(await within(history).findByText('statement.csv')).toBeInTheDocument();
     expect(within(history).getByText('01.09.2026 – 30.09.2026')).toBeInTheDocument();
+    expect(within(history).getByText('a@example.com')).toBeInTheDocument();
+  });
+
+  it('общий счёт: пометка в выборе, email загрузившего и без поиска переводов', async () => {
+    const shared = {
+      ...accounts[0],
+      id: 's1',
+      name: 'Семья',
+      kind: 'SHARED',
+    };
+    const api = mockApi({
+      'GET /api/accounts': { body: [...accounts, shared] },
+      'GET /api/imports': {
+        body: [{ ...report, id: 'i2', accountId: 's1', accountName: 'Семья', importedByEmail: 'partner@example.com' }],
+      },
+      'POST /api/imports': { status: 201, body: { ...report, accountId: 's1', accountName: 'Семья' } },
+    });
+    renderApp(<ImportPage />);
+
+    await userEvent.click(await screen.findByRole('combobox', { name: 'Счёт' }));
+    expect(await screen.findByRole('option', { name: 'Семья (общий)' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('option', { name: 'Семья (общий)' }));
+    await userEvent.upload(screen.getByLabelText('Файл выписки'), csv);
+    await userEvent.click(screen.getByRole('button', { name: 'Загрузить' }));
+
+    await screen.findByLabelText('Отчёт об импорте');
+    expect(screen.queryByLabelText('Поиск переводов')).not.toBeInTheDocument();
+    expect(api.find('GET', '/api/transfers/suggestions')).toHaveLength(0);
+    const history = screen.getByRole('table', { name: 'История импортов' });
+    expect(within(history).getByText('partner@example.com')).toBeInTheDocument();
+  });
+
+  it('после выхода общий счёт пропадает из выбора', async () => {
+    mockApi({
+      'GET /api/accounts': { body: accounts },
+      'GET /api/imports': { body: [] },
+    });
+    renderApp(<ImportPage />);
+
+    await userEvent.click(await screen.findByRole('combobox', { name: 'Счёт' }));
+    expect(await screen.findByRole('option', { name: 'Карта' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Семья (общий)' })).not.toBeInTheDocument();
   });
 
   describe('поиск переводов после загрузки', () => {

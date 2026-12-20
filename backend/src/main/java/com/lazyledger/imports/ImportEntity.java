@@ -19,8 +19,8 @@ public class ImportEntity {
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
-    @Column(name = "user_id", nullable = false, updatable = false)
-    private UUID userId;
+    @Column(name = "created_by_user_id", updatable = false)
+    private UUID createdByUserId;
 
     @Column(name = "account_id", nullable = false, updatable = false)
     private UUID accountId;
@@ -55,9 +55,9 @@ public class ImportEntity {
     protected ImportEntity() {
     }
 
-    public ImportEntity(UUID userId, UUID accountId, String fileName, LocalDate periodFrom, LocalDate periodTo,
+    public ImportEntity(UUID createdByUserId, UUID accountId, String fileName, LocalDate periodFrom, LocalDate periodTo,
                         int totalRows, int imported, int skippedDuplicates, int unmatchedExisting) {
-        this.userId = userId;
+        this.createdByUserId = createdByUserId;
         this.accountId = accountId;
         this.fileName = fileName;
         this.periodFrom = periodFrom;
@@ -70,6 +70,10 @@ public class ImportEntity {
 
     public UUID getId() {
         return id;
+    }
+
+    public UUID getCreatedByUserId() {
+        return createdByUserId;
     }
 
     public UUID getAccountId() {

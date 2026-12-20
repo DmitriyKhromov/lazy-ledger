@@ -1,5 +1,7 @@
 package com.lazyledger.transactions;
 
+import com.lazyledger.accounts.AccountAccess;
+import com.lazyledger.accounts.AccountEntity;
 import com.lazyledger.common.ApiException;
 import com.lazyledger.common.Fields;
 import com.lazyledger.imports.ImportRepository;
@@ -30,22 +32,20 @@ public class TransferService {
     private final TransactionRepository transactions;
     private final TransactionMapper mapper;
     private final ImportRepository imports;
+    private final AccountAccess access;
 
     public TransferService(TransferRepository transfers, TransactionRepository transactions,
-                           TransactionMapper mapper, ImportRepository imports) {
+                           TransactionMapper mapper, ImportRepository imports, AccountAccess access) {
         this.transfers = transfers;
         this.transactions = transactions;
         this.mapper = mapper;
         this.imports = imports;
+        this.access = access;
     }
 
-    /**
-     * TRF-001. Фильтр по импорту применяется после поиска пар: неоднозначность оценивается по всем операциям
-     * пользователя, а не только по операциям этого импорта.
-     */
     @Transactional(readOnly = true)
     public List<TransferSuggestion> suggestions(UUID userId, UUID importId) {
-        if (importId != null && !imports.existsByIdAndUserId(importId, userId)) {
+        if (importId != null && !imports.existsAccessible(importId, userId)) {
             throw ApiException.notFound();
         }
         List<Object[]> pairs = transactions.findTransferCandidates(userId).stream()
@@ -77,12 +77,17 @@ public class TransferService {
             throw invalid("Исходящая и входящая операции должны быть разными");
         }
 
-        Map<UUID, TransactionEntity> found = transactions.findByUserIdAndIdIn(userId, List.of(outgoingId, incomingId))
+        Map<UUID, TransactionEntity> found = transactions.findAccessibleByIdIn(userId, List.of(outgoingId, incomingId))
                 .stream().collect(Collectors.toMap(TransactionEntity::getId, Function.identity()));
         TransactionEntity outgoing = found.get(outgoingId);
         TransactionEntity incoming = found.get(incomingId);
         if (outgoing == null || incoming == null) {
             throw ApiException.notFound();
+        }
+        AccountEntity outgoingAccount = access.requireAccessible(userId, outgoing.getAccountId());
+        AccountEntity incomingAccount = access.requireAccessible(userId, incoming.getAccountId());
+        if (outgoingAccount.isShared() || incomingAccount.isShared()) {
+            throw invalid("Операции общего счёта не участвуют в переводах");
         }
         if (outgoing.getAmount().signum() >= 0 || incoming.getAmount().signum() <= 0) {
             throw invalid("Исходящая операция должна быть расходом, входящая доходом");
@@ -97,7 +102,6 @@ public class TransferService {
             throw ApiException.conflict("TRANSACTION_ALREADY_IN_TRANSFER", "Операция уже состоит в переводе");
         }
 
-        // Операции в переводе не имеют категории (TRF-002).
         outgoing.setCategoryId(null);
         incoming.setCategoryId(null);
         transactions.saveAllAndFlush(List.of(outgoing, incoming));
@@ -119,7 +123,7 @@ public class TransferService {
             ids.add(transfer.getOutgoingTransactionId());
             ids.add(transfer.getIncomingTransactionId());
         }
-        Map<UUID, TransactionEntity> entities = transactions.findByUserIdAndIdIn(userId, ids).stream()
+        Map<UUID, TransactionEntity> entities = transactions.findAccessibleByIdIn(userId, ids).stream()
                 .collect(Collectors.toMap(TransactionEntity::getId, Function.identity()));
         Map<UUID, TransactionDto> dtos = new HashMap<>();
         mapper.toDtos(userId, List.copyOf(entities.values())).forEach(d -> dtos.put(d.id(), d));

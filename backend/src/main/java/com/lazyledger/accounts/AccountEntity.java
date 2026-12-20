@@ -2,6 +2,8 @@ package com.lazyledger.accounts;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -17,11 +19,12 @@ public class AccountEntity {
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
-    @Column(name = "user_id", nullable = false, updatable = false)
-    private UUID userId;
-
     @Column(nullable = false, length = 100)
     private String name;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, updatable = false, length = 8)
+    private AccountKind kind;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
@@ -29,17 +32,13 @@ public class AccountEntity {
     protected AccountEntity() {
     }
 
-    public AccountEntity(UUID userId, String name) {
-        this.userId = userId;
+    public AccountEntity(String name, AccountKind kind) {
         this.name = name;
+        this.kind = kind;
     }
 
     public UUID getId() {
         return id;
-    }
-
-    public UUID getUserId() {
-        return userId;
     }
 
     public String getName() {
@@ -48,6 +47,14 @@ public class AccountEntity {
 
     public void setName(String name) {
         this.name = name;
+    }
+
+    public AccountKind getKind() {
+        return kind;
+    }
+
+    public boolean isShared() {
+        return kind == AccountKind.SHARED;
     }
 
     public Instant getCreatedAt() {

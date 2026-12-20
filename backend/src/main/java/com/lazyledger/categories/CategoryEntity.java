@@ -19,8 +19,11 @@ public class CategoryEntity {
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
-    @Column(name = "user_id", nullable = false, updatable = false)
+    @Column(name = "user_id", updatable = false)
     private UUID userId;
+
+    @Column(name = "account_id", updatable = false)
+    private UUID accountId;
 
     @Column(nullable = false, length = 100)
     private String name;
@@ -35,8 +38,9 @@ public class CategoryEntity {
     protected CategoryEntity() {
     }
 
-    public CategoryEntity(UUID userId, String name, CategoryType type) {
+    public CategoryEntity(UUID userId, UUID accountId, String name, CategoryType type) {
         this.userId = userId;
+        this.accountId = accountId;
         this.name = name;
         this.type = type;
     }
@@ -47,6 +51,10 @@ public class CategoryEntity {
 
     public UUID getUserId() {
         return userId;
+    }
+
+    public UUID getAccountId() {
+        return accountId;
     }
 
     public String getName() {

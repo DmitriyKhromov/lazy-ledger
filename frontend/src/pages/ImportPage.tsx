@@ -26,6 +26,7 @@ import { Link as RouterLink } from 'react-router-dom';
 import { api, uploadImport, type Schemas } from '../api/client';
 import { ApiError, unwrap } from '../api/http';
 import { LoadStatus, PageHeader } from '../components/common';
+import { accountLabel } from '../components/ContourSwitcher';
 import { formatDate, formatDateTime, plural } from '../format';
 import { useLoad } from '../hooks';
 import SuggestionsDialog from './SuggestionsDialog';
@@ -79,7 +80,7 @@ function TransferSearch({ importId }: { importId: string }) {
   );
 }
 
-function ReportCard({ report }: { report: ImportReport }) {
+function ReportCard({ report, shared }: { report: ImportReport; shared: boolean }) {
   const rows: [string, string | number][] = [
     ['Период', `${formatDate(report.periodFrom)} – ${formatDate(report.periodTo)}`],
     ['Строк в файле', report.totalRows],
@@ -104,7 +105,7 @@ function ReportCard({ report }: { report: ImportReport }) {
             ))}
           </TableBody>
         </Table>
-        {report.imported > 0 && <TransferSearch importId={report.id} />}
+        {report.imported > 0 && !shared && <TransferSearch importId={report.id} />}
         <Box sx={{ mt: 2 }}>
           <Link component={RouterLink} to={`/transactions?accountId=${report.accountId}`}>
             Перейти к операциям счёта
@@ -196,7 +197,7 @@ export default function ImportPage() {
             >
               {accounts.data?.map((a) => (
                 <MenuItem key={a.id} value={a.id}>
-                  {a.name}
+                  {accountLabel(a)}
                 </MenuItem>
               ))}
             </Select>
@@ -228,7 +229,12 @@ export default function ImportPage() {
         </Alert>
       )}
       {problem && <ErrorsTable problem={problem} />}
-      {report && <ReportCard report={report} />}
+      {report && (
+        <ReportCard
+          report={report}
+          shared={accounts.data?.find((a) => a.id === report.accountId)?.kind === 'SHARED'}
+        />
+      )}
 
       <Typography variant="h6" gutterBottom>
         История импортов
@@ -241,6 +247,7 @@ export default function ImportPage() {
               <TableCell>Дата</TableCell>
               <TableCell>Файл</TableCell>
               <TableCell>Счёт</TableCell>
+              <TableCell>Кто загрузил</TableCell>
               <TableCell>Период</TableCell>
               <TableCell align="right">Строк</TableCell>
               <TableCell align="right">Добавлено</TableCell>
@@ -254,6 +261,7 @@ export default function ImportPage() {
                 <TableCell>{formatDateTime(i.createdAt)}</TableCell>
                 <TableCell>{i.fileName}</TableCell>
                 <TableCell>{i.accountName}</TableCell>
+                <TableCell>{i.importedByEmail}</TableCell>
                 <TableCell>
                   {formatDate(i.periodFrom)} – {formatDate(i.periodTo)}
                 </TableCell>
@@ -265,7 +273,7 @@ export default function ImportPage() {
             ))}
             {history.data?.length === 0 && (
               <TableRow>
-                <TableCell colSpan={8} align="center">
+                <TableCell colSpan={9} align="center">
                   Импортов пока не было
                 </TableCell>
               </TableRow>

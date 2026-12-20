@@ -32,6 +32,7 @@ import { useSearchParams } from 'react-router-dom';
 import { api, type Schemas } from '../api/client';
 import { errorMessage, unwrap } from '../api/http';
 import { LoadStatus, Money, PageHeader } from '../components/common';
+import { accountLabel } from '../components/ContourSwitcher';
 import { useNotify } from '../components/Notify';
 import { formatDate } from '../format';
 import { useDebounced, useLoad } from '../hooks';
@@ -108,7 +109,21 @@ export default function TransactionsPage() {
   const [rows, setRows] = useState<Transaction[]>([]);
 
   const accounts = useLoad(() => unwrap(api.GET('/accounts')), []);
-  const categories = useLoad(() => unwrap(api.GET('/categories')), []);
+  const categories = useLoad(async () => {
+    const personal = await unwrap(api.GET('/categories'));
+    const shared = (accounts.data ?? []).filter((a) => a.kind === 'SHARED');
+    const extra = await Promise.all(
+      shared.map((a) => unwrap(api.GET('/categories', { params: { query: { accountId: a.id } } }))),
+    );
+    return [...personal, ...extra.flat()];
+  }, [accounts.data]);
+
+  function categoriesFor(transaction: Transaction) {
+    const account = accounts.data?.find((a) => a.id === transaction.accountId);
+    return (categories.data ?? []).filter((c) =>
+      account?.kind === 'SHARED' ? c.accountId === transaction.accountId : !c.accountId,
+    );
+  }
 
   const sort = `${sorting[0]?.id ?? 'bookedOn'},${sorting[0]?.desc === false ? 'asc' : 'desc'}`;
   const filterKey = [accountId, categoryId, uncategorized, type, transfer, from, to, query].join('|');
@@ -184,9 +199,18 @@ export default function TransactionsPage() {
   const hasTransfer = selectedRows.some((r) => r.transferId);
   const mixed = hasIncome && hasExpense;
   const bulkType = hasIncome ? 'INCOME' : 'EXPENSE';
-  const bulkOptions = categories.data?.filter((c) => c.type === bulkType) ?? [];
+  const selectedAccountIds = new Set(selectedRows.map((r) => r.accountId));
+  const selectedAccounts = (accounts.data ?? []).filter((a) => selectedAccountIds.has(a.id));
+  const mixedContour =
+    selectedAccounts.some((a) => a.kind === 'SHARED') && selectedAccounts.some((a) => a.kind !== 'SHARED');
+  const sharedSelected = selectedAccounts.some((a) => a.kind === 'SHARED');
+  const bulkSource =
+    selectedRows.length === 0
+      ? []
+      : categoriesFor(selectedRows[0]);
+  const bulkOptions = bulkSource.filter((c) => c.type === bulkType);
   const canMarkTransfer =
-    selectedRows.length === 2 && hasIncome && hasExpense && !hasTransfer;
+    selectedRows.length === 2 && hasIncome && hasExpense && !hasTransfer && !sharedSelected && !mixedContour;
 
   async function bulkAssign() {
     try {
@@ -257,7 +281,7 @@ export default function TransactionsPage() {
         cell: ({ row }) => (
           <CategoryCell
             transaction={row.original}
-            categories={categories.data ?? []}
+            categories={categoriesFor(row.original)}
             onChange={changeCategory}
             onUnlink={unlink}
           />
@@ -265,7 +289,7 @@ export default function TransactionsPage() {
       },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [selected, categories.data, rows],
+    [selected, categories.data, accounts.data, rows],
   );
 
   const table = useReactTable({
@@ -298,7 +322,7 @@ export default function TransactionsPage() {
               <MenuItem value="">Все счета</MenuItem>
               {accounts.data?.map((a) => (
                 <MenuItem key={a.id} value={a.id}>
-                  {a.name}
+                  {accountLabel(a)}
                 </MenuItem>
               ))}
             </Select>
@@ -391,7 +415,7 @@ export default function TransactionsPage() {
                 ))}
               </Select>
             </FormControl>
-            <Button variant="contained" disabled={mixed || hasTransfer} onClick={bulkAssign}>
+            <Button variant="contained" disabled={mixed || hasTransfer || mixedContour} onClick={bulkAssign}>
               Назначить категорию
             </Button>
             <Button variant="outlined" disabled={!canMarkTransfer} onClick={markTransfer}>

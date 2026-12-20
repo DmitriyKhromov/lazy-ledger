@@ -32,8 +32,9 @@ public class CategoryController {
 
     @GetMapping
     public List<CategoryResponse> list(@AuthenticationPrincipal Jwt jwt,
-                                       @RequestParam(required = false) CategoryType type) {
-        return service.list(SecurityConfig.userId(jwt), type);
+                                       @RequestParam(required = false) CategoryType type,
+                                       @RequestParam(required = false) UUID accountId) {
+        return service.list(SecurityConfig.userId(jwt), type, accountId);
     }
 
     @PostMapping

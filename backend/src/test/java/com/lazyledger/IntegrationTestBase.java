@@ -109,6 +109,17 @@ public abstract class IntegrationTestBase {
         return UUID.fromString(read(post(user.token(), "/api/accounts", body("name", name)), "$.id"));
     }
 
+    protected UUID createSharedAccount(TestUser user, String name) throws Exception {
+        return UUID.fromString(read(post(user.token(), "/api/accounts", body("name", name, "kind", "SHARED")), "$.id"));
+    }
+
+    protected UUID inviteAndAccept(TestUser owner, TestUser invitee, UUID accountId) throws Exception {
+        String invitationId = read(post(owner.token(), "/api/accounts/" + accountId + "/invitations",
+                body("email", invitee.email())), "$.id");
+        post(invitee.token(), "/api/invitations/" + invitationId + "/accept", body()).andReturn();
+        return UUID.fromString(invitationId);
+    }
+
     protected UUID createCategory(TestUser user, String name, String type) throws Exception {
         return UUID.fromString(read(post(user.token(), "/api/categories", body("name", name, "type", type)), "$.id"));
     }
@@ -144,7 +155,7 @@ public abstract class IntegrationTestBase {
 
     protected UUID insertImport(TestUser user, UUID accountId, int rows) {
         return jdbc.queryForObject("""
-                insert into imports (user_id, account_id, file_name, period_from, period_to, total_rows, imported,
+                insert into imports (created_by_user_id, account_id, file_name, period_from, period_to, total_rows, imported,
                                      skipped_duplicates, categorized_by_rules, unmatched_existing)
                 values (?, ?, 'test.csv', date '2026-01-01', date '2026-12-31', ?, ?, 0, 0, 0) returning id""",
                 UUID.class, user.id(), accountId, rows, rows);
@@ -152,9 +163,9 @@ public abstract class IntegrationTestBase {
 
     protected UUID insertTx(TestUser user, UUID accountId, UUID importId, String date, String amount, String description) {
         return jdbc.queryForObject("""
-                insert into transactions (user_id, account_id, import_id, booked_on, amount, description)
-                values (?, ?, ?, ?, ?, ?) returning id""",
-                UUID.class, user.id(), accountId, importId, LocalDate.parse(date), new BigDecimal(amount), description);
+                insert into transactions (account_id, import_id, booked_on, amount, description)
+                values (?, ?, ?, ?, ?) returning id""",
+                UUID.class, accountId, importId, LocalDate.parse(date), new BigDecimal(amount), description);
     }
 
     protected UUID insertTransfer(TestUser user, UUID outgoingTx, UUID incomingTx) {

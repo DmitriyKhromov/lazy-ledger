@@ -452,8 +452,11 @@ def build_sql(ops: list[Op], loaded: list[Op], w: dict, email: str, password_has
         "",
         f"INSERT INTO users (id, email, password_hash) VALUES ({q(user)}, {q(email)}, {q(password_hash)});",
         "",
-        "INSERT INTO accounts (id, user_id, name) VALUES",
-        ",\n".join(f"  ({q(i)}, {q(user)}, {q(n)})" for n, i in accounts.items()) + ";",
+        "INSERT INTO accounts (id, name, kind) VALUES",
+        ",\n".join(f"  ({q(i)}, {q(n)}, 'PERSONAL')" for n, i in accounts.items()) + ";",
+        "",
+        "INSERT INTO account_members (account_id, user_id) VALUES",
+        ",\n".join(f"  ({q(i)}, {q(user)})" for i in accounts.values()) + ";",
         "",
         "INSERT INTO categories (id, user_id, name, type) VALUES",
         ",\n".join(f"  ({q(categories[n])}, {q(user)}, {q(n)}, {q(t)})" for n, t in CATEGORIES.items()) + ";",
@@ -463,7 +466,7 @@ def build_sql(ops: list[Op], loaded: list[Op], w: dict, email: str, password_has
                    for i, (p, c) in enumerate(RULES, 1)) + ";",
         "",
         "-- Записи об импорте: операции ниже считаются загруженными тремя выписками",
-        "INSERT INTO imports (id, user_id, account_id, file_name, period_from, period_to, total_rows, imported,",
+        "INSERT INTO imports (id, created_by_user_id, account_id, file_name, period_from, period_to, total_rows, imported,",
         "                     skipped_duplicates, categorized_by_rules, unmatched_existing) VALUES",
     ]
     rows = []
@@ -473,11 +476,11 @@ def build_sql(ops: list[Op], loaded: list[Op], w: dict, email: str, password_has
                     f"{q(min(o.day for o in mine).isoformat())}, {q(max(o.day for o in mine).isoformat())}, "
                     f"{len(mine)}, {len(mine)}, 0, {sum(1 for o in mine if categorize(o.desc, o.amount))}, 0)")
     lines += [",\n".join(rows) + ";", "",
-              "INSERT INTO transactions (id, user_id, account_id, import_id, booked_on, amount, description, category_id) VALUES"]
+              "INSERT INTO transactions (id, account_id, import_id, booked_on, amount, description, category_id) VALUES"]
     tx_rows = []
     for o in sorted(loaded, key=lambda o: (o.day, o.account)):
         category = None if o.transfer else categorize(o.desc, o.amount)
-        tx_rows.append(f"  ({q(tx_id(o))}, {q(user)}, {q(accounts[o.account])}, {q(imports[o.account])}, "
+        tx_rows.append(f"  ({q(tx_id(o))}, {q(accounts[o.account])}, {q(imports[o.account])}, "
                        f"{q(o.day.isoformat())}, {fmt(o.amount)}, {q(o.desc)}, "
                        f"{q(categories[category]) if category else 'NULL'})")
     lines += [",\n".join(tx_rows) + ";", ""]

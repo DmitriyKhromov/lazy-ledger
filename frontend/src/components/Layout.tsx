@@ -6,6 +6,7 @@ import Paid from '@mui/icons-material/Paid';
 import ReceiptLong from '@mui/icons-material/ReceiptLong';
 import {
   AppBar,
+  Badge,
   Box,
   Button,
   Drawer,
@@ -18,7 +19,10 @@ import {
 } from '@mui/material';
 import type { ReactNode } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { api } from '../api/client';
+import { unwrap } from '../api/http';
 import { useAuth } from '../auth/AuthContext';
+import { useLoad } from '../hooks';
 import { ThemeToggle } from '../theme';
 
 const DRAWER_WIDTH = 220;
@@ -35,6 +39,8 @@ const items: { to: string; label: string; icon: ReactNode }[] = [
 export default function Layout() {
   const { email, logout } = useAuth();
   const navigate = useNavigate();
+  const invitations = useLoad(() => unwrap(api.GET('/invitations')), []);
+  const invitationCount = invitations.data?.length ?? 0;
 
   return (
     <Box sx={{ display: 'flex' }}>
@@ -44,6 +50,13 @@ export default function Layout() {
             Личные финансы
           </Typography>
           {email && <Typography sx={{ mr: 2 }}>{email}</Typography>}
+          {invitationCount > 0 && (
+            <Badge badgeContent={invitationCount} color="warning" sx={{ mr: 2 }} aria-label="Входящие приглашения">
+              <Button color="inherit" onClick={() => navigate('/accounts')}>
+                Приглашения
+              </Button>
+            </Badge>
+          )}
           <Button
             color="inherit"
             onClick={() => {

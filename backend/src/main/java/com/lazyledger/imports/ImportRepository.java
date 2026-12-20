@@ -10,17 +10,34 @@ import org.springframework.data.repository.query.Param;
 
 public interface ImportRepository extends JpaRepository<ImportEntity, UUID> {
 
-    @Query("select i from ImportEntity i where i.userId = :userId order by i.createdAt desc, i.id desc")
-    List<ImportEntity> findAllByUser(@Param("userId") UUID userId);
+    @Query("""
+            select i from ImportEntity i
+            where exists (select 1 from AccountMemberEntity m
+                          where m.accountId = i.accountId and m.userId = :userId)
+            order by i.createdAt desc, i.id desc""")
+    List<ImportEntity> findAllAccessible(@Param("userId") UUID userId);
 
     @Query("""
-            select i from ImportEntity i where i.userId = :userId and i.accountId = :accountId
+            select i from ImportEntity i
+            where i.accountId = :accountId
+              and exists (select 1 from AccountMemberEntity m
+                          where m.accountId = i.accountId and m.userId = :userId)
             order by i.createdAt desc, i.id desc""")
-    List<ImportEntity> findAllByUserAndAccount(@Param("userId") UUID userId, @Param("accountId") UUID accountId);
+    List<ImportEntity> findAllAccessibleByAccount(@Param("userId") UUID userId, @Param("accountId") UUID accountId);
 
-    Optional<ImportEntity> findByIdAndUserId(UUID id, UUID userId);
+    @Query("""
+            select i from ImportEntity i
+            where i.id = :id
+              and exists (select 1 from AccountMemberEntity m
+                          where m.accountId = i.accountId and m.userId = :userId)""")
+    Optional<ImportEntity> findAccessible(@Param("id") UUID id, @Param("userId") UUID userId);
 
-    boolean existsByIdAndUserId(UUID id, UUID userId);
+    @Query("""
+            select count(i) > 0 from ImportEntity i
+            where i.id = :id
+              and exists (select 1 from AccountMemberEntity m
+                          where m.accountId = i.accountId and m.userId = :userId)""")
+    boolean existsAccessible(@Param("id") UUID id, @Param("userId") UUID userId);
 
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("update ImportEntity i set i.categorizedByRules = :count where i.id = :id")

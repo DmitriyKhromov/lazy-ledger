@@ -21,6 +21,7 @@ import { Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveCo
 import { api, type Schemas } from '../api/client';
 import { unwrap } from '../api/http';
 import { LoadStatus, MonthSwitcher, Money, PageHeader } from '../components/common';
+import ContourSwitcher from '../components/ContourSwitcher';
 import { currentMonth, formatMoney, formatPercent, monthRange, plural } from '../format';
 import { useLoad } from '../hooks';
 
@@ -171,9 +172,10 @@ function BudgetChart({ items }: { items: ExpenseBreakdown[] }) {
 
 export default function ReportPage() {
   const [month, setMonth] = useState(currentMonth());
+  const [accountId, setAccountId] = useState('');
   const report = useLoad(
-    () => unwrap(api.GET('/reports/monthly', { params: { query: { month } } })),
-    [month],
+    () => unwrap(api.GET('/reports/monthly', { params: { query: { month, accountId: accountId || undefined } } })),
+    [month, accountId],
   );
   const data = report.data;
   const empty =
@@ -187,6 +189,7 @@ export default function ReportPage() {
   return (
     <>
       <PageHeader title="Отчёт за месяц">
+        <ContourSwitcher value={accountId} onChange={setAccountId} />
         <MonthSwitcher month={month} onChange={setMonth} />
       </PageHeader>
       <LoadStatus state={report} />

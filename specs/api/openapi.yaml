@@ -21,6 +21,8 @@ tags:
   - name: imports
   - name: budgets
   - name: reports
+  - name: invitations
+  - name: changes
 
 paths:
   /auth/register:
@@ -98,7 +100,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/NameRequest' }
+            schema: { $ref: '#/components/schemas/CreateAccountRequest' }
       responses:
         '201':
           description: Счёт создан
@@ -152,6 +154,134 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /accounts/{accountId}/invitations:
+    parameters:
+      - $ref: '#/components/parameters/AccountId'
+    post:
+      tags: [accounts]
+      operationId: createInvitation
+      summary: Пригласить второго владельца (ACC-005)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateInvitationRequest' }
+      responses:
+        '201':
+          description: Приглашение создано
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Invitation' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /accounts/{accountId}/invitations/{invitationId}:
+    parameters:
+      - $ref: '#/components/parameters/AccountId'
+      - name: invitationId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    delete:
+      tags: [accounts]
+      operationId: cancelInvitation
+      summary: Отменить приглашение (ACC-008)
+      responses:
+        '204': { description: Отменено }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /accounts/{accountId}/leave:
+    parameters:
+      - $ref: '#/components/parameters/AccountId'
+    post:
+      tags: [accounts]
+      operationId: leaveAccount
+      summary: Выйти из общего счёта (ACC-009)
+      responses:
+        '204': { description: Владелец вышел }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /accounts/{accountId}/changes:
+    parameters:
+      - $ref: '#/components/parameters/AccountId'
+    get:
+      tags: [changes]
+      operationId: listAccountChanges
+      summary: Журнал общего счёта (LOG-001)
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        '200':
+          description: Страница журнала
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChangeLogPage' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /accounts/{accountId}/changes/read:
+    parameters:
+      - $ref: '#/components/parameters/AccountId'
+    post:
+      tags: [changes]
+      operationId: markAccountChangesRead
+      summary: Отметить журнал прочитанным (LOG-002)
+      responses:
+        '204': { description: Прочитано }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /invitations:
+    get:
+      tags: [invitations]
+      operationId: listInvitations
+      summary: Входящие приглашения (ACC-006)
+      responses:
+        '200':
+          description: Активные приглашения, новые первыми
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Invitation' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /invitations/{invitationId}/accept:
+    parameters:
+      - $ref: '#/components/parameters/InvitationId'
+    post:
+      tags: [invitations]
+      operationId: acceptInvitation
+      summary: Принять приглашение (ACC-007)
+      responses:
+        '200':
+          description: Пользователь стал владельцем
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Account' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /invitations/{invitationId}/decline:
+    parameters:
+      - $ref: '#/components/parameters/InvitationId'
+    post:
+      tags: [invitations]
+      operationId: declineInvitation
+      summary: Отклонить приглашение (ACC-007)
+      responses:
+        '204': { description: Отклонено }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /categories:
     get:
       tags: [categories]
@@ -162,6 +292,11 @@ paths:
           in: query
           required: false
           schema: { $ref: '#/components/schemas/CategoryType' }
+        - name: accountId
+          in: query
+          required: false
+          description: Контур общего счёта; без параметра личный контур
+          schema: { type: string, format: uuid }
       responses:
         '200':
           description: Категории
@@ -172,6 +307,7 @@ paths:
                 items: { $ref: '#/components/schemas/Category' }
         '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
     post:
       tags: [categories]
       operationId: createCategory
@@ -189,6 +325,7 @@ paths:
               schema: { $ref: '#/components/schemas/Category' }
         '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
 
   /categories/{categoryId}:
@@ -227,6 +364,12 @@ paths:
       tags: [rules]
       operationId: listRules
       summary: Список правил по приоритету (RUL-002)
+      parameters:
+        - name: accountId
+          in: query
+          required: false
+          description: Контур общего счёта; без параметра личный контур
+          schema: { type: string, format: uuid }
       responses:
         '200':
           description: Правила
@@ -236,6 +379,7 @@ paths:
                 type: array
                 items: { $ref: '#/components/schemas/Rule' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
     post:
       tags: [rules]
       operationId: createRule
@@ -275,6 +419,7 @@ paths:
                 items: { $ref: '#/components/schemas/Rule' }
         '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /rules/apply:
     post:
@@ -565,6 +710,12 @@ paths:
       tags: [budgets]
       operationId: getBudget
       summary: Бюджет за месяц (BUD-003)
+      parameters:
+        - name: accountId
+          in: query
+          required: false
+          description: Контур общего счёта; без параметра личный контур
+          schema: { type: string, format: uuid }
       responses:
         '200':
           description: Бюджет
@@ -573,6 +724,7 @@ paths:
               schema: { $ref: '#/components/schemas/MonthBudget' }
         '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /budgets/{month}/{categoryId}:
     parameters:
@@ -617,6 +769,11 @@ paths:
           in: query
           required: true
           schema: { $ref: '#/components/schemas/Month' }
+        - name: accountId
+          in: query
+          required: false
+          description: Контур общего счёта; без параметра личный контур
+          schema: { type: string, format: uuid }
       responses:
         '200':
           description: Отчёт
@@ -625,6 +782,7 @@ paths:
               schema: { $ref: '#/components/schemas/MonthlyReport' }
         '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
 components:
   securitySchemes:
@@ -649,6 +807,11 @@ components:
       in: path
       required: true
       schema: { $ref: '#/components/schemas/Month' }
+    InvitationId:
+      name: invitationId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
 
   responses:
     ValidationError:
@@ -670,7 +833,8 @@ components:
       description: >-
         Конфликт состояния. Коды: EMAIL_ALREADY_EXISTS, ACCOUNT_NAME_TAKEN, CATEGORY_NAME_TAKEN,
         CATEGORY_TYPE_MISMATCH, TRANSACTION_IS_TRANSFER, TRANSACTION_ALREADY_IN_TRANSFER,
-        BUDGET_CATEGORY_NOT_EXPENSE
+        BUDGET_CATEGORY_NOT_EXPENSE, INVITEE_NOT_REGISTERED, CANNOT_INVITE_SELF,
+        ACCOUNT_OWNERS_FULL, INVITATION_PENDING, ACCOUNT_NOT_SHARED, ACCOUNT_LAST_OWNER
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
@@ -792,13 +956,53 @@ components:
       required: [name]
       properties:
         name: { type: string, minLength: 1, maxLength: 100 }
+    AccountKind:
+      type: string
+      enum: [PERSONAL, SHARED]
+    CreateAccountRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        kind: { $ref: '#/components/schemas/AccountKind' }
     Account:
       type: object
-      required: [id, name, transactionCount, createdAt]
+      required: [id, name, kind, transactionCount, ownerEmails, partnerEmail, unreadChangeCount, pendingInvitation, createdAt]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
+        kind: { $ref: '#/components/schemas/AccountKind' }
         transactionCount: { type: integer, minimum: 0 }
+        ownerEmails:
+          type: array
+          items: { type: string }
+        partnerEmail: { type: string, nullable: true }
+        unreadChangeCount: { type: integer, minimum: 0 }
+        pendingInvitation:
+          type: object
+          nullable: true
+          required: [id, inviteeEmail, createdAt]
+          properties:
+            id: { type: string, format: uuid }
+            inviteeEmail: { type: string }
+            createdAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+    CreateInvitationRequest:
+      type: object
+      additionalProperties: false
+      required: [email]
+      properties:
+        email: { type: string, format: email, maxLength: 254 }
+    Invitation:
+      type: object
+      required: [id, accountId, accountName, inviterEmail, inviteeEmail, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        accountId: { type: string, format: uuid }
+        accountName: { type: string }
+        inviterEmail: { type: string }
+        inviteeEmail: { type: string }
         createdAt: { type: string, format: date-time }
 
     CreateCategoryRequest:
@@ -807,29 +1011,33 @@ components:
       properties:
         name: { type: string, minLength: 1, maxLength: 100 }
         type: { $ref: '#/components/schemas/CategoryType' }
+        accountId: { type: string, format: uuid, description: Контур общего счёта; без поля личный контур }
     Category:
       type: object
-      required: [id, name, type]
+      required: [id, name, type, accountId]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
         type: { $ref: '#/components/schemas/CategoryType' }
+        accountId: { type: string, format: uuid, nullable: true }
 
     Rule:
       type: object
-      required: [id, pattern, categoryId, position]
+      required: [id, pattern, categoryId, position, accountId]
       properties:
         id: { type: string, format: uuid }
         pattern: { type: string }
         categoryId: { type: string, format: uuid }
         categoryName: { type: string }
         position: { type: integer, minimum: 1 }
+        accountId: { type: string, format: uuid, nullable: true }
     CreateRuleRequest:
       type: object
       required: [pattern, categoryId]
       properties:
         pattern: { type: string, minLength: 1, maxLength: 200 }
         categoryId: { type: string, format: uuid }
+        accountId: { type: string, format: uuid, description: Контур общего счёта; без поля личный контур }
     UpdateRuleRequest:
       type: object
       minProperties: 1
@@ -843,6 +1051,7 @@ components:
         ruleIds:
           type: array
           items: { type: string, format: uuid }
+        accountId: { type: string, format: uuid, description: Контур общего счёта; без поля личный контур }
     ApplyRulesRequest:
       type: object
       properties:
@@ -926,6 +1135,7 @@ components:
         - id
         - accountId
         - fileName
+        - importedByEmail
         - createdAt
         - periodFrom
         - periodTo
@@ -939,6 +1149,7 @@ components:
         accountId: { type: string, format: uuid }
         accountName: { type: string }
         fileName: { type: string }
+        importedByEmail: { type: string }
         createdAt: { type: string, format: date-time }
         periodFrom: { type: string, format: date }
         periodTo: { type: string, format: date }
@@ -1030,3 +1241,49 @@ components:
         expenseByCategory:
           type: array
           items: { $ref: '#/components/schemas/ExpenseBreakdownItem' }
+
+    ChangeAction:
+      type: string
+      enum:
+        - ACCOUNT_RENAMED
+        - INVITATION_CREATED
+        - INVITATION_CANCELLED
+        - INVITATION_DECLINED
+        - OWNER_JOINED
+        - OWNER_LEFT
+        - CATEGORY_CREATED
+        - CATEGORY_RENAMED
+        - CATEGORY_DELETED
+        - RULE_CREATED
+        - RULE_UPDATED
+        - RULE_DELETED
+        - RULES_REORDERED
+        - RULES_APPLIED
+        - TRANSACTION_CATEGORIZED
+        - BUDGET_SET
+        - BUDGET_DELETED
+        - IMPORT_COMPLETED
+    ChangeLogEntry:
+      type: object
+      required: [id, accountId, actorEmail, createdAt, action, summary, importId, affectedCount]
+      properties:
+        id: { type: string, format: uuid }
+        accountId: { type: string, format: uuid }
+        actorEmail: { type: string }
+        createdAt: { type: string, format: date-time }
+        action: { $ref: '#/components/schemas/ChangeAction' }
+        summary: { type: string }
+        importId: { type: string, format: uuid, nullable: true }
+        affectedCount: { type: integer, nullable: true, minimum: 0 }
+    ChangeLogPage:
+      type: object
+      required: [content, page, size, totalElements, totalPages, unreadChangeCount]
+      properties:
+        content:
+          type: array
+          items: { $ref: '#/components/schemas/ChangeLogEntry' }
+        page: { type: integer }
+        size: { type: integer }
+        totalElements: { type: integer, format: int64 }
+        totalPages: { type: integer }
+        unreadChangeCount: { type: integer, minimum: 0 }
