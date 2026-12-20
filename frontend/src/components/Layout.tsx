@@ -23,6 +23,7 @@ import { api } from '../api/client';
 import { unwrap } from '../api/http';
 import { useAuth } from '../auth/AuthContext';
 import { useLoad } from '../hooks';
+import { MonthContourProvider } from '../monthContour';
 import { ThemeToggle } from '../theme';
 
 const DRAWER_WIDTH = 220;
@@ -90,7 +91,9 @@ export default function Layout() {
       </Drawer>
       <Box component="main" sx={{ flexGrow: 1, p: 3, minWidth: 0 }}>
         <Toolbar />
-        <Outlet />
+        <MonthContourProvider>
+          <Outlet />
+        </MonthContourProvider>
       </Box>
     </Box>
   );

@@ -173,3 +173,51 @@ describe('UI-007: отчёт за месяц', () => {
     expect(screen.getByText('Контур', { selector: 'label' })).toHaveAttribute('data-shrink', 'true');
   });
 });
+
+describe('UI-010: общий месяц и контур бюджета и отчёта', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-09-15T12:00:00'));
+    localStorage.setItem('accessToken', 'jwt');
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('месяц и контур с отчёта сохраняются на бюджете', async () => {
+    const shared = {
+      id: 's1',
+      name: 'Семья',
+      kind: 'SHARED',
+      transactionCount: 0,
+      ownerEmails: ['a@example.com'],
+      partnerEmail: null,
+      unreadChangeCount: 0,
+      pendingInvitation: null,
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const api = mockApi({
+      'GET /api/auth/me': { body: { id: 'u1', email: 'user@example.com' } },
+      'GET /api/invitations': { body: [] },
+      'GET /api/accounts': { body: [shared] },
+      'GET /api/categories': { body: [] },
+      'GET /api/reports/monthly': { body: emptyReport },
+      'GET /api/budgets/2026-08': {
+        body: { month: '2026-08', items: [], totals: { budget: '0.00', spent: '0.00', remaining: '0.00' } },
+      },
+    });
+    const { default: App } = await import('../App');
+    renderApp(<App />, '/report');
+    await screen.findByText('Нет операций за этот месяц');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Предыдущий месяц' }));
+    await userEvent.click(screen.getByRole('combobox', { name: 'Контур' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Семья' }));
+    await userEvent.click(screen.getByRole('link', { name: 'Бюджет' }));
+
+    expect(await screen.findByRole('heading', { name: 'Бюджет' })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Контур' })).toHaveTextContent('Семья');
+    expect(screen.getByText(/август 2026/i)).toBeInTheDocument();
+    expect(
+      api.find('GET', '/api/budgets/2026-08').some((call) => call.query.get('accountId') === 's1'),
+    ).toBe(true);
+  });
+});

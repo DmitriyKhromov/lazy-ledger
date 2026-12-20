@@ -10,4 +10,4 @@ if [ "$exists" = "1" ]; then
 fi
 
 psql -v ON_ERROR_STOP=1 -f /seed.sql
-echo "Демо-данные загружены. Вход: demo@example.com / demo-pass-123"
+echo "Демо-данные загружены. Вход: demo@example.com или partner@example.com / demo-pass-123"

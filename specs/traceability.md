@@ -79,6 +79,7 @@
 | UI-007 | Отчёт за месяц | `/report` | `ReportPage.test.tsx` | проверено |
 | UI-008 | Тема оформления | шапка, `/login`, `/register` | `theme.test.tsx` | проверено |
 | UI-009 | Журнал общего счёта | `/accounts` | `AccountsPage.test.tsx` | проверено |
+| UI-010 | Общий месяц и контур бюджета и отчёта | `/budget`, `/report` | `BudgetPage.test.tsx`, `ReportPage.test.tsx` | проверено |
 
 ## Контрактные проверки
 
@@ -115,4 +116,4 @@
 
 ## Итог сверки
 
-Критерии приёмки сопоставлены с тестами по ID в `@DisplayName` (бэкенд) и заголовкам `describe` (фронтенд). Критерии общего счёта, приглашений и журнала покрыты `SharedAccountInvitationTest`, `SharedAccountContourTest`, `AccountChangeLogTest`, `ImportConcurrencyTest` и тестами экранов: приглашение, отмена, отклонение, выход, индикатор в шапке, контур правил, два общих счёта и подпись «Контур». Расхождения контракта, найденные `OpenApiContractTest`: в схему `Problem` добавлено поле `instance` (его отдаёт Spring по RFC 7807), а `ImportProblem` и `ExpenseBreakdownItem` записаны без `allOf`, потому что `allOf` несовместим со строгой проверкой лишних свойств.
+Критерии приёмки сопоставлены с тестами по ID в `@DisplayName` (бэкенд) и заголовкам `describe` (фронтенд). Критерии общего счёта, приглашений и журнала покрыты `SharedAccountInvitationTest`, `SharedAccountContourTest`, `AccountChangeLogTest`, `ImportConcurrencyTest` и тестами экранов: приглашение, отмена, отклонение, выход, индикатор в шапке, контур правил, два общих счёта и подпись «Контур». Сохранение месяца и контура между «Бюджетом» и «Отчётом» покрыто тестами UI-010. Расхождения контракта, найденные `OpenApiContractTest`: в схему `Problem` добавлено поле `instance` (его отдаёт Spring по RFC 7807), а `ImportProblem` и `ExpenseBreakdownItem` записаны без `allOf`, потому что `allOf` несовместим со строгой проверкой лишних свойств.

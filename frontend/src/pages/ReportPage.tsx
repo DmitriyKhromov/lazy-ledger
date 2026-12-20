@@ -15,15 +15,15 @@ import {
   Typography,
   useTheme,
 } from '@mui/material';
-import { useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api, type Schemas } from '../api/client';
 import { unwrap } from '../api/http';
 import { LoadStatus, MonthSwitcher, Money, PageHeader } from '../components/common';
 import ContourSwitcher from '../components/ContourSwitcher';
-import { currentMonth, formatMoney, formatPercent, monthRange, plural } from '../format';
+import { formatMoney, formatPercent, monthRange, plural } from '../format';
 import { useLoad } from '../hooks';
+import { useMonthContour } from '../monthContour';
 
 type Breakdown = Schemas['CategoryBreakdownItem'];
 type ExpenseBreakdown = Schemas['ExpenseBreakdownItem'];
@@ -171,8 +171,7 @@ function BudgetChart({ items }: { items: ExpenseBreakdown[] }) {
 }
 
 export default function ReportPage() {
-  const [month, setMonth] = useState(currentMonth());
-  const [accountId, setAccountId] = useState('');
+  const { month, accountId, setMonth, setAccountId } = useMonthContour();
   const report = useLoad(
     () => unwrap(api.GET('/reports/monthly', { params: { query: { month, accountId: accountId || undefined } } })),
     [month, accountId],

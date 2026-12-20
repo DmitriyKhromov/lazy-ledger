@@ -1,4 +1,5 @@
 import { FormControl, InputLabel, MenuItem, Select } from '@mui/material';
+import { useEffect } from 'react';
 import { api, type Schemas } from '../api/client';
 import { unwrap } from '../api/http';
 import { useLoad } from '../hooks';
@@ -19,6 +20,10 @@ export default function ContourSwitcher({
 }) {
   const accounts = useLoad(() => unwrap(api.GET('/accounts')), []);
   const shared = (accounts.data ?? []).filter((a) => a.kind === 'SHARED');
+  useEffect(() => {
+    if (!accounts.data || !value) return;
+    if (!accounts.data.some((account) => account.kind === 'SHARED' && account.id === value)) onChange('');
+  }, [accounts.data, onChange, value]);
   return (
     <FormControl size="small" sx={{ minWidth: 200 }}>
       <InputLabel id="contour-label" shrink>

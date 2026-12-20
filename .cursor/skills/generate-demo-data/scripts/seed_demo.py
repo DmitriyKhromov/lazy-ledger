@@ -64,6 +64,25 @@ LAG_INCOME = Decimal("26111.00")      # приход в выписке, спис
 LEAD_EXPENSE = Decimal("27222.00")    # расход в выписке, зачисление на другой счёт на следующий день
 NEXT_DAY_ONLY = Decimal("28333.00")   # приход в выписке, списание той же суммы только на следующий день
 
+PARTNER_EMAIL = "partner@example.com"
+PARTNER_CARD = "Зарплатная карта"
+PARTNER_CASH = "Наличные"
+SHARED = "Семейный счёт"
+PARTNER_CATEGORIES = {
+    "Зарплата": "INCOME", "Продукты": "EXPENSE", "Транспорт": "EXPENSE", "Жильё": "EXPENSE", "Связь": "EXPENSE",
+}
+PARTNER_RULES = [
+    ("зарплата", "Зарплата"), ("пятёрочка", "Продукты"), ("метро", "Транспорт"),
+    ("аренда", "Жильё"), ("билайн", "Связь"),
+]
+PARTNER_BUDGETS = {"Продукты": Decimal("8000"), "Транспорт": Decimal("1500"),
+                   "Жильё": Decimal("28000"), "Связь": Decimal("500")}
+SHARED_CATEGORIES = {"Продукты": "EXPENSE", "Кафе": "EXPENSE", "Дом": "EXPENSE", "Взнос": "INCOME"}
+SHARED_RULES = [
+    ("пятёрочка", "Продукты"), ("лента", "Продукты"), ("кофейня", "Кафе"), ("жкх", "Дом"), ("взнос", "Взнос"),
+]
+SHARED_BUDGETS = {"Продукты": Decimal("12000"), "Кафе": Decimal("2000"), "Дом": Decimal("5000")}
+
 
 # ---- модель данных --------------------------------------------------------------------------
 
@@ -81,12 +100,16 @@ class Op:
         return (self.account, self.day, self.amount, self.desc)
 
 
-def categorize(desc: str, amount: Decimal) -> str | None:
+def categorize_with(rules, catalog, desc: str, amount: Decimal) -> str | None:
     low = desc.lower()
-    for pattern, category in RULES:
-        if pattern in low and (CATEGORIES[category] == "INCOME") == (amount > 0):
+    for pattern, category in rules:
+        if pattern in low and (catalog[category] == "INCOME") == (amount > 0):
             return category
     return None
+
+
+def categorize(desc: str, amount: Decimal) -> str | None:
+    return categorize_with(RULES, CATEGORIES, desc, amount)
 
 
 def fmt(amount: Decimal) -> str:
@@ -100,6 +123,10 @@ def rub(amount: Decimal) -> str:
 def csv_text(ops: list[Op]) -> str:
     rows = sorted(ops, key=lambda o: o.day)
     return "date;amount;description\n" + "".join(f"{o.day.isoformat()};{fmt(o.amount)};{o.desc}\n" for o in rows)
+
+
+def on_day(first: date, n: int) -> date:
+    return date(first.year, first.month, min(n, calendar.monthrange(first.year, first.month)[1]))
 
 
 def month_start(today: date, back: int) -> date:
@@ -410,7 +437,96 @@ def seed(api: Api, ops: list[Op], loaded: list[Op], w: dict) -> dict:
     return accounts
 
 
+def seed_household(base_url: str, password: str, w: dict) -> None:
+    """Второй пользователь, его личный контур и общий счёт с уже загруженной выпиской."""
+    partner_ops, loaded_shared, _files = household(w["today"])
+    partner = Api(base_url)
+    partner.sign_in(PARTNER_EMAIL, password)
+    if partner.call("GET", "/accounts"):
+        raise SystemExit(f"У {PARTNER_EMAIL} уже есть данные. Очистите базу: docker compose down -v")
+    accounts = {name: partner.call("POST", "/accounts", {"name": name})["id"] for name in (PARTNER_CARD, PARTNER_CASH)}
+    categories = {n: partner.call("POST", "/categories", {"name": n, "type": t})["id"]
+                  for n, t in PARTNER_CATEGORIES.items()}
+    for pattern, category in PARTNER_RULES:
+        partner.call("POST", "/rules", {"pattern": pattern, "categoryId": categories[category]})
+    for name, account_id in accounts.items():
+        statement = [o for o in partner_ops if o.account == name]
+        report = partner.upload(account_id, f"seed-{name}.csv", csv_text(statement))
+        print(f"  выписка «{name}»: добавлено {report['imported']}, по правилам {report['categorizedByRules']}")
+    months = list(iter_months(w["start"], w["today"]))
+    for month in months:
+        for category, amount in PARTNER_BUDGETS.items():
+            partner.call("PUT", f"/budgets/{month:%Y-%m}/{categories[category]}", {"amount": fmt(amount)})
+
+    demo = Api(base_url)
+    demo.sign_in("demo@example.com", password)
+    shared = demo.call("POST", "/accounts", {"name": SHARED, "kind": "SHARED"})["id"]
+    shared_categories = {n: demo.call("POST", "/categories", {"name": n, "type": t, "accountId": shared})["id"]
+                         for n, t in SHARED_CATEGORIES.items()}
+    for pattern, category in SHARED_RULES:
+        demo.call("POST", "/rules", {"pattern": pattern, "categoryId": shared_categories[category], "accountId": shared})
+    report = demo.upload(shared, f"seed-{SHARED}.csv", csv_text(loaded_shared))
+    print(f"  выписка «{SHARED}»: добавлено {report['imported']}, по правилам {report['categorizedByRules']}")
+    for month in months:
+        for category, amount in SHARED_BUDGETS.items():
+            demo.call("PUT", f"/budgets/{month:%Y-%m}/{shared_categories[category]}", {"amount": fmt(amount)})
+    demo.call("POST", f"/accounts/{shared}/invitations", {"email": PARTNER_EMAIL})
+    invitation = next(item for item in partner.call("GET", "/invitations") if item["accountId"] == shared)
+    partner.call("POST", f"/invitations/{invitation['id']}/accept")
+    print(f"  общий счёт «{SHARED}»: владельцы demo@example.com и {PARTNER_EMAIL}")
+
+
 # ---- SQL-скрипт ------------------------------------------------------------------------------
+
+def household(today: date) -> tuple[list[Op], list[Op], dict[str, tuple[str, list[Op]]]]:
+    """Личные операции партнёра (все уже в базе) и общий счёт: загруженная часть и две пересекающиеся выписки.
+
+    Выписка demo покрывает последние две недели загруженного периода и текущий месяц.
+    Выписка партнёра начинается на неделю позже и обрывается раньше, плюс две свои строки,
+    которых нет в выписке demo. Повторный импорт любой из них вторым владельцем не создаёт дублей.
+    """
+    start = month_start(today, 3)
+    month_begin = month_start(today, 0)
+    loaded_until = month_begin - timedelta(days=1)
+    partner_ops: list[Op] = []
+    shared_ops: list[Op] = []
+    for first in iter_months(start, today):
+        partner_ops += [
+            Op(PARTNER_CARD, on_day(first, 2), Decimal("-28000.00"), "Аренда комнаты"),
+            Op(PARTNER_CARD, on_day(first, 4), Decimal("-450.00"), "Билайн связь"),
+            Op(PARTNER_CARD, on_day(first, 6), Decimal("-62.00"), "Метро поездка"),
+            Op(PARTNER_CARD, on_day(first, 10), Decimal("90000.00"), "Зарплата партнёра"),
+            Op(PARTNER_CARD, on_day(first, 13), Decimal("-2140.30"), "Пятёрочка покупка"),
+            Op(PARTNER_CARD, on_day(first, 20), Decimal("-62.00"), "Метро поездка"),
+            Op(PARTNER_CASH, on_day(first, 9), Decimal("-350.00"), "Рынок овощи"),
+            Op(PARTNER_CASH, on_day(first, 16), Decimal("-180.00"), "Кофе наличными"),
+        ]
+        shared_ops += [
+            Op(SHARED, on_day(first, 1), Decimal("-4200.00"), "ЖКХ квартира"),
+            Op(SHARED, on_day(first, 5), Decimal("20000.00"), "Взнос на общие расходы"),
+            Op(SHARED, on_day(first, 8), Decimal("-1870.40"), "Пятёрочка семейная покупка"),
+            Op(SHARED, on_day(first, 12), Decimal("-340.00"), "Кофейня у дома"),
+            Op(SHARED, on_day(first, 15), Decimal("-1870.40"), "Пятёрочка семейная покупка"),
+            Op(SHARED, on_day(first, 18), Decimal("-2560.10"), "Лента продукты"),
+            Op(SHARED, on_day(first, 22), Decimal("-1870.40"), "Пятёрочка семейная покупка"),
+            Op(SHARED, on_day(first, 26), Decimal("-340.00"), "Кофейня у дома"),
+        ]
+    partner_ops = [o for o in partner_ops if start <= o.day <= today]
+    shared_ops = [o for o in shared_ops if start <= o.day <= today]
+    loaded_shared = [o for o in shared_ops if o.day <= loaded_until]
+    demo_file = [o for o in shared_ops if o.day >= loaded_until - timedelta(days=14)]
+    partner_file = [o for o in shared_ops if date(loaded_until.year, loaded_until.month, 24) <= o.day <= month_begin + timedelta(days=7)]
+    partner_file += [
+        Op(SHARED, month_begin + timedelta(days=8), Decimal("-410.00"), "Кофейня у дома"),
+        Op(SHARED, month_begin + timedelta(days=10), Decimal("-980.50"), "Лента продукты"),
+    ]
+    partner_file = [o for o in partner_file if o.day <= today]
+    files = {
+        "04-shared-demo.csv": (SHARED, demo_file),
+        "05-shared-partner.csv": (SHARED, partner_file),
+    }
+    return partner_ops, loaded_shared, files
+
 
 def q(text: str) -> str:
     return "'" + text.replace("'", "''") + "'"
@@ -437,9 +553,9 @@ def build_sql(ops: list[Op], loaded: list[Op], w: dict, email: str, password_has
         return tx_ids[id(op)]
 
     lines = [
-        "-- Демо-данные lazy-ledger: пользователь, счета, категории, правила, операции, переводы, бюджеты.",
+        "-- Демо-данные lazy-ledger: два пользователя, личные и общий счета, категории, правила, операции, переводы, бюджеты.",
         f"-- Снимок на {w['today'].isoformat()} (период {w['start'].isoformat()} – {w['today'].isoformat()}).",
-        f"-- Вход: {email} / demo-pass-123. Сформирован scripts/seed_demo.py, вручную не редактируйте.",
+        f"-- Вход: {email} и {PARTNER_EMAIL}, пароль demo-pass-123. Сформирован scripts/seed_demo.py, вручную не редактируйте.",
         "-- Запуск: сервис seed в docker compose (после миграций Flyway).",
         "-- Вручную: docker compose exec -T db psql -U lazyledger -d lazyledger < demo-data/seed.sql",
         "\\set ON_ERROR_STOP on",
@@ -492,8 +608,134 @@ def build_sql(ops: list[Op], loaded: list[Op], w: dict, email: str, password_has
     lines += ["INSERT INTO budgets (id, user_id, category_id, month, amount) VALUES",
               ",\n".join(f"  ({q(uid('budget', m, c))}, {q(user)}, {q(categories[c])}, {q(m.isoformat())}, {fmt(a)})"
                          for m, c, a in compute_budgets(ops, w)) + ";",
-              "", "COMMIT;", ""]
+              ""]
+    lines += household_sql(uid, user, w)
+    lines += ["COMMIT;", ""]
     return "\n".join(lines)
+
+
+def sql_ops(tx_id, account_ids, import_ids, category_ids, catalog, rules, rows: list[Op]) -> list[str]:
+    tx_rows = []
+    for o in sorted(rows, key=lambda o: (o.day, o.account, o.desc, o.amount)):
+        category = categorize_with(rules, catalog, o.desc, o.amount)
+        tx_rows.append(f"  ({q(tx_id(o))}, {q(account_ids[o.account])}, {q(import_ids[o.account])}, "
+                       f"{q(o.day.isoformat())}, {fmt(o.amount)}, {q(o.desc)}, "
+                       f"{q(category_ids[category]) if category else 'NULL'})")
+    return tx_rows
+
+
+def household_sql(uid, demo_user: str, w: dict) -> list[str]:
+    """Второй пользователь, его личный контур и общий счёт с уже загруженной выпиской."""
+    partner_ops, loaded_shared, _files = household(w["today"])
+    partner = uid("user", PARTNER_EMAIL)
+    accounts = {
+        PARTNER_CARD: uid("account", "partner", PARTNER_CARD),
+        PARTNER_CASH: uid("account", "partner", PARTNER_CASH),
+        SHARED: uid("account", "shared", SHARED),
+    }
+    partner_categories = {n: uid("category", "partner", n) for n in PARTNER_CATEGORIES}
+    shared_categories = {n: uid("category", "shared", n) for n in SHARED_CATEGORIES}
+    imports = {
+        PARTNER_CARD: uid("import", "partner", PARTNER_CARD),
+        PARTNER_CASH: uid("import", "partner", PARTNER_CASH),
+        SHARED: uid("import", "shared", SHARED),
+    }
+    seen = Counter()
+    tx_ids: dict[int, str] = {}
+
+    def tx_id(op: Op) -> str:
+        if id(op) not in tx_ids:
+            seen[op.key] += 1
+            tx_ids[id(op)] = uid("tx", "household", *op.key, seen[op.key])
+        return tx_ids[id(op)]
+
+    def import_row(name: str, owner: str, rows: list[Op], rules, catalog) -> str:
+        return (f"  ({q(imports[name])}, {q(owner)}, {q(accounts[name])}, {q('seed-' + name + '.csv')}, "
+                f"{q(min(o.day for o in rows).isoformat())}, {q(max(o.day for o in rows).isoformat())}, "
+                f"{len(rows)}, {len(rows)}, 0, "
+                f"{sum(1 for o in rows if categorize_with(rules, catalog, o.desc, o.amount))}, 0)")
+
+    months = list(iter_months(w["start"], w["today"]))
+    opened = f"{w['start'].isoformat()} 09:00:00+00"
+    invited = f"{w['start'].isoformat()} 09:05:00+00"
+    joined = f"{w['start'].isoformat()} 10:00:00+00"
+    imported_at = f"{max(o.day for o in loaded_shared).isoformat()} 18:00:00+00"
+    lines = [
+        f"INSERT INTO users (id, email, password_hash) VALUES ({q(partner)}, {q(PARTNER_EMAIL)}, {q(DEMO_PASSWORD_HASH)});",
+        "",
+        "INSERT INTO accounts (id, name, kind) VALUES",
+        f"  ({q(accounts[PARTNER_CARD])}, {q(PARTNER_CARD)}, 'PERSONAL'),",
+        f"  ({q(accounts[PARTNER_CASH])}, {q(PARTNER_CASH)}, 'PERSONAL'),",
+        f"  ({q(accounts[SHARED])}, {q(SHARED)}, 'SHARED');",
+        "",
+        "INSERT INTO account_members (account_id, user_id, joined_at) VALUES",
+        f"  ({q(accounts[PARTNER_CARD])}, {q(partner)}, {q(opened)}),",
+        f"  ({q(accounts[PARTNER_CASH])}, {q(partner)}, {q(opened)}),",
+        f"  ({q(accounts[SHARED])}, {q(demo_user)}, {q(opened)}),",
+        f"  ({q(accounts[SHARED])}, {q(partner)}, {q(joined)});",
+        "",
+        "INSERT INTO account_invitations (id, account_id, inviter_user_id, invitee_user_id, status, created_at) VALUES",
+        f"  ({q(uid('invitation', SHARED))}, {q(accounts[SHARED])}, {q(demo_user)}, {q(partner)}, "
+        f"'ACCEPTED', {q(invited)});",
+        "",
+        "INSERT INTO categories (id, user_id, account_id, name, type) VALUES",
+        ",\n".join(f"  ({q(partner_categories[n])}, {q(partner)}, NULL, {q(n)}, {q(t)})"
+                   for n, t in PARTNER_CATEGORIES.items()) + ",",
+        ",\n".join(f"  ({q(shared_categories[n])}, NULL, {q(accounts[SHARED])}, {q(n)}, {q(t)})"
+                   for n, t in SHARED_CATEGORIES.items()) + ";",
+        "",
+        "INSERT INTO category_rules (id, user_id, account_id, pattern, category_id, position) VALUES",
+        ",\n".join(f"  ({q(uid('rule', 'partner', i))}, {q(partner)}, NULL, {q(p)}, {q(partner_categories[c])}, {i})"
+                   for i, (p, c) in enumerate(PARTNER_RULES, 1)) + ",",
+        ",\n".join(f"  ({q(uid('rule', 'shared', i))}, NULL, {q(accounts[SHARED])}, {q(p)}, "
+                   f"{q(shared_categories[c])}, {i})"
+                   for i, (p, c) in enumerate(SHARED_RULES, 1)) + ";",
+        "",
+        "INSERT INTO imports (id, created_by_user_id, account_id, file_name, period_from, period_to, total_rows, imported,",
+        "                     skipped_duplicates, categorized_by_rules, unmatched_existing) VALUES",
+        ",\n".join([
+            import_row(PARTNER_CARD, partner, [o for o in partner_ops if o.account == PARTNER_CARD],
+                       PARTNER_RULES, PARTNER_CATEGORIES),
+            import_row(PARTNER_CASH, partner, [o for o in partner_ops if o.account == PARTNER_CASH],
+                       PARTNER_RULES, PARTNER_CATEGORIES),
+            import_row(SHARED, demo_user, loaded_shared, SHARED_RULES, SHARED_CATEGORIES),
+        ]) + ";",
+        "",
+        "INSERT INTO transactions (id, account_id, import_id, booked_on, amount, description, category_id) VALUES",
+        ",\n".join(sql_ops(tx_id, accounts, imports, partner_categories, PARTNER_CATEGORIES, PARTNER_RULES, partner_ops)
+                   + sql_ops(tx_id, accounts, imports, shared_categories, SHARED_CATEGORIES, SHARED_RULES,
+                             loaded_shared)) + ";",
+        "",
+        "INSERT INTO budgets (id, user_id, account_id, category_id, month, amount) VALUES",
+        ",\n".join(f"  ({q(uid('budget', 'partner', m, c))}, {q(partner)}, NULL, {q(partner_categories[c])}, "
+                   f"{q(m.isoformat())}, {fmt(a)})"
+                   for m in months for c, a in PARTNER_BUDGETS.items()) + ",",
+        ",\n".join(f"  ({q(uid('budget', 'shared', m, c))}, NULL, {q(accounts[SHARED])}, {q(shared_categories[c])}, "
+                   f"{q(m.isoformat())}, {fmt(a)})"
+                   for m in months for c, a in SHARED_BUDGETS.items()) + ";",
+        "",
+    ]
+    changes = [
+        ("INVITATION_CREATED", demo_user, f"Приглашён {PARTNER_EMAIL}", None, None, invited),
+        ("OWNER_JOINED", partner, f"{PARTNER_EMAIL} стал владельцем", None, None, joined),
+    ]
+    minute = 5
+    for name in SHARED_CATEGORIES:
+        changes.append(("CATEGORY_CREATED", demo_user, f"Создана категория «{name}»", None, None,
+                        f"{w['start'].isoformat()} 10:{minute:02d}:00+00"))
+        minute += 1
+    changes.append(("IMPORT_COMPLETED", demo_user, "Импортирован файл seed-Семейный счёт.csv",
+                    imports[SHARED], len(loaded_shared), imported_at))
+    lines += [
+        "INSERT INTO account_changes (id, account_id, actor_user_id, action, summary, import_id, affected_count, created_at) VALUES",
+        ",\n".join(
+            f"  ({q(uid('change', action, summary))}, {q(accounts[SHARED])}, {q(actor)}, {q(action)}, {q(summary)}, "
+            f"{q(import_id) if import_id else 'NULL'}, {affected if affected is not None else 'NULL'}, {q(at)})"
+            for action, actor, summary, import_id, affected, at in changes
+        ) + ";",
+        "",
+    ]
+    return lines
 
 
 # ---- описание сценариев и самопроверка ------------------------------------------------------
@@ -562,7 +804,37 @@ def scenario_readme(files, loaded, ops, w) -> str:
         f"({rub(TRANSFER_CREDIT)} ₽ и {rub(LEAD_EXPENSE)} ₽).",
         "- «Подтвердить» уменьшает доход месяца зачисления и расход месяца списания на сумму перевода.", "",
     ]
+    lines += shared_readme(w)
     return "\n".join(lines)
+
+
+def shared_readme(w: dict) -> list[str]:
+    _partner_ops, loaded, files = household(w["today"])
+    demo_rows = files["04-shared-demo.csv"][1]
+    partner_rows = files["05-shared-partner.csv"][1]
+    first = expected_import(loaded, demo_rows)
+    after_demo = merge(loaded, demo_rows)
+    second = expected_import(after_demo, partner_rows)
+    again = expected_import(merge(after_demo, partner_rows), demo_rows)
+    return [
+        "## 04-shared-demo.csv: выписка общего счёта от первого владельца", "",
+        f"Счёт: **{SHARED}**. Входите как `demo@example.com`. Файл покрывает {first['periodFrom']} – {first['periodTo']}.",
+        "",
+        f"- Ожидаемый отчёт: строк {first['totalRows']}, добавлено **{first['imported']}**, "
+        f"пропущено как дубли **{first['skippedDuplicates']}**, не найдено в файле {first['unmatchedExisting']}.",
+        "- Общие категории и правила уже есть у счёта, новые строки разносятся ими.",
+        "",
+        "## 05-shared-partner.csv: та же выписка со стороны второго владельца", "",
+        f"Счёт: **{SHARED}**. Входите как `{PARTNER_EMAIL}` (пароль тот же) и загружайте после файла 04.",
+        f"Файл покрывает {second['periodFrom']} – {second['periodTo']} и пересекается с уже загруженным и с файлом 04.",
+        "",
+        f"- Ожидаемый отчёт: строк {second['totalRows']}, добавлено **{second['imported']}**, "
+        f"пропущено как дубли **{second['skippedDuplicates']}**.",
+        "- Две строки есть только здесь: «Кофейня у дома» −410.00 и «Лента продукты» −980.50. Остальное уже в базе.",
+        f"- Повторная загрузка файла 04 после этого добавляет **{again['imported']}**.",
+        "- Поиск переводов после этих файлов пуст: операции общего счёта в переводах не участвуют.",
+        "",
+    ]
 
 
 def assert_eq(label, actual, expected):
@@ -655,7 +927,8 @@ def main():
 
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    for name, (_, rows) in files.items():
+    _partner_ops, _loaded_shared, shared_files = household(today)
+    for name, (_, rows) in {**files, **shared_files}.items():
         (out / name).write_text(csv_text(rows), encoding="utf-8")
     (out / "README.md").write_text(scenario_readme(files, loaded, ops, w), encoding="utf-8")
 
@@ -674,9 +947,12 @@ def main():
             selfcheck(api, ops, loaded, files, accounts, w)
         else:
             accounts = seed(api, ops, loaded, w)
+            if not args.selfcheck and not args.unique_user and email == "demo@example.com":
+                seed_household(args.base_url, args.password, w)
             if args.selfcheck:
                 selfcheck(api, ops, loaded, files, accounts, w)
-    print(f"\nВыписки для загрузки: {out.resolve()}\n  " + "\n  ".join(files) + "\n  README.md (ожидаемые результаты)")
+    names = list(files) + list(shared_files)
+    print(f"\nВыписки для загрузки: {out.resolve()}\n  " + "\n  ".join(names) + "\n  README.md (ожидаемые результаты)")
 
 
 if __name__ == "__main__":
