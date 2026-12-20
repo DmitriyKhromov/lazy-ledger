@@ -26,8 +26,9 @@ import { errorMessage, unwrap } from '../api/http';
 import { LoadStatus, MonthSwitcher, Money, PageHeader } from '../components/common';
 import ContourSwitcher from '../components/ContourSwitcher';
 import { useNotify } from '../components/Notify';
-import { currentMonth, formatPercent } from '../format';
+import { formatPercent } from '../format';
 import { useLoad } from '../hooks';
+import { useMonthContour } from '../monthContour';
 
 type BudgetItem = Schemas['BudgetItem'];
 
@@ -70,8 +71,7 @@ function AmountEditor({ item, onSave }: { item: BudgetItem; onSave: (amount: str
 
 export default function BudgetPage() {
   const notify = useNotify();
-  const [month, setMonth] = useState(currentMonth());
-  const [accountId, setAccountId] = useState('');
+  const { month, accountId, setMonth, setAccountId } = useMonthContour();
   const budget = useLoad(
     () =>
       unwrap(

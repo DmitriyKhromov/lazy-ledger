@@ -5,6 +5,7 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import { vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthContext';
 import { NotifyProvider } from '../components/Notify';
+import { MonthContourProvider } from '../monthContour';
 
 export interface RecordedCall {
   method: string;
@@ -77,8 +78,10 @@ export function renderApp(ui: ReactElement, route = '/') {
       <MemoryRouter initialEntries={[route]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <NotifyProvider>
           <AuthProvider>
-            {ui}
-            <LocationProbe />
+            <MonthContourProvider>
+              {ui}
+              <LocationProbe />
+            </MonthContourProvider>
           </AuthProvider>
         </NotifyProvider>
       </MemoryRouter>

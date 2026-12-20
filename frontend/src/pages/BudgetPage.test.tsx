@@ -191,3 +191,95 @@ describe('UI-006: бюджет', () => {
     expect(screen.getByText('Контур', { selector: 'label' })).toHaveAttribute('data-shrink', 'true');
   });
 });
+
+const sharedAccount = {
+  id: 's1',
+  name: 'Семья',
+  kind: 'SHARED',
+  transactionCount: 0,
+  ownerEmails: ['a@example.com'],
+  partnerEmail: null,
+  unreadChangeCount: 0,
+  pendingInvitation: null,
+  createdAt: '2026-01-01T00:00:00Z',
+};
+
+const emptyBudget = {
+  month: '2026-08',
+  items: [],
+  totals: { budget: '0.00', spent: '0.00', remaining: '0.00' },
+};
+
+const emptyReport = {
+  month: '2026-08',
+  income: '0.00',
+  expense: '0.00',
+  net: '0.00',
+  budgetTotal: '0.00',
+  uncategorizedCount: 0,
+  incomeByCategory: [],
+  expenseByCategory: [],
+};
+
+describe('UI-010: общий месяц и контур бюджета и отчёта', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-09-15T12:00:00'));
+    localStorage.setItem('accessToken', 'jwt');
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('месяц и контур с бюджета сохраняются на отчёте', async () => {
+    const api = mockApi({
+      'GET /api/auth/me': { body: { id: 'u1', email: 'user@example.com' } },
+      'GET /api/invitations': { body: [] },
+      'GET /api/accounts': { body: [sharedAccount] },
+      'GET /api/categories': { body: categories },
+      'GET /api/budgets/2026-09': { body: budget },
+      'GET /api/budgets/2026-08': { body: emptyBudget },
+      'GET /api/reports/monthly': { body: emptyReport },
+    });
+    const { default: App } = await import('../App');
+    renderApp(<App />, '/budget');
+    await screen.findByText('Еда', { selector: 'td' });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Предыдущий месяц' }));
+    await screen.findByText('На этот месяц бюджет не задан');
+    await userEvent.click(screen.getByRole('combobox', { name: 'Контур' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Семья' }));
+    await userEvent.click(screen.getByRole('link', { name: 'Отчёт' }));
+
+    expect(await screen.findByRole('heading', { name: 'Отчёт за месяц' })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Контур' })).toHaveTextContent('Семья');
+    expect(screen.getByText(/август 2026/i)).toBeInTheDocument();
+    const reportCalls = api.find('GET', '/api/reports/monthly');
+    expect(reportCalls.some((call) => call.query.get('month') === '2026-08' && call.query.get('accountId') === 's1')).toBe(
+      true,
+    );
+  });
+
+  it('недоступный общий счёт возвращает контур к личным', async () => {
+    let accounts: unknown[] = [sharedAccount];
+    const api = mockApi({
+      'GET /api/auth/me': { body: { id: 'u1', email: 'user@example.com' } },
+      'GET /api/invitations': { body: [] },
+      'GET /api/accounts': () => ({ body: accounts }),
+      'GET /api/categories': { body: categories },
+      'GET /api/budgets/2026-09': { body: budget },
+      'GET /api/reports/monthly': { body: emptyReport },
+    });
+    const { default: App } = await import('../App');
+    renderApp(<App />, '/budget');
+    await screen.findByText('Еда', { selector: 'td' });
+
+    await userEvent.click(screen.getByRole('combobox', { name: 'Контур' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Семья' }));
+    accounts = [];
+    await userEvent.click(screen.getByRole('link', { name: 'Отчёт' }));
+
+    expect(await screen.findByRole('combobox', { name: 'Контур' })).toHaveTextContent('Личные');
+    await waitFor(() =>
+      expect(api.find('GET', '/api/reports/monthly').some((call) => call.query.get('accountId') === null)).toBe(true),
+    );
+  });
+});
