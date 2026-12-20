@@ -21,6 +21,7 @@ import { useState } from 'react';
 import { api, type Schemas } from '../api/client';
 import { errorMessage, unwrap } from '../api/http';
 import { ConfirmDialog, LoadStatus, PageHeader } from '../components/common';
+import ContourSwitcher from '../components/ContourSwitcher';
 import NameDialog from '../components/NameDialog';
 import { useNotify } from '../components/Notify';
 import { useLoad } from '../hooks';
@@ -29,9 +30,12 @@ import RulesTab from './RulesTab';
 type Category = Schemas['Category'];
 type CategoryType = Schemas['CategoryType'];
 
-function CategoriesTab() {
+function CategoriesTab({ accountId }: { accountId: string }) {
   const notify = useNotify();
-  const categories = useLoad(() => unwrap(api.GET('/categories')), []);
+  const categories = useLoad(
+    () => unwrap(api.GET('/categories', { params: { query: { accountId: accountId || undefined } } })),
+    [accountId],
+  );
   const [editing, setEditing] = useState<Category | 'new' | null>(null);
   const [newType, setNewType] = useState<CategoryType>('EXPENSE');
   const [deleting, setDeleting] = useState<Category | null>(null);
@@ -39,7 +43,11 @@ function CategoriesTab() {
 
   async function save(name: string) {
     if (editing === 'new') {
-      await unwrap(api.POST('/categories', { body: { name, type: newType } }));
+      await unwrap(
+        api.POST('/categories', {
+          body: accountId ? { name, type: newType, accountId } : { name, type: newType },
+        }),
+      );
       notify('Категория создана', 'success');
     } else if (editing) {
       await unwrap(
@@ -158,13 +166,15 @@ function CategoriesTab() {
 
 export default function CategoriesPage() {
   const [tab, setTab] = useState(0);
+  const [accountId, setAccountId] = useState('');
   return (
     <>
-      <Tabs value={tab} onChange={(_, v: number) => setTab(v)} sx={{ mb: 2 }}>
+      <ContourSwitcher value={accountId} onChange={setAccountId} />
+      <Tabs value={tab} onChange={(_, v: number) => setTab(v)} sx={{ mb: 2, mt: 2 }}>
         <Tab label="Категории" />
         <Tab label="Правила" />
       </Tabs>
-      {tab === 0 ? <CategoriesTab /> : <RulesTab />}
+      {tab === 0 ? <CategoriesTab accountId={accountId} /> : <RulesTab accountId={accountId} />}
     </>
   );
 }

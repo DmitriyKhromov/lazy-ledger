@@ -3,6 +3,8 @@ package com.lazyledger.imports;
 import com.lazyledger.accounts.AccountEntity;
 import com.lazyledger.accounts.AccountRepository;
 import com.lazyledger.accounts.AccountService;
+import com.lazyledger.accounts.ChangeLogService;
+import com.lazyledger.auth.UserRepository;
 import com.lazyledger.common.ApiException;
 import com.lazyledger.common.ApiFieldError;
 import com.lazyledger.common.Fields;
@@ -20,7 +22,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -36,12 +37,11 @@ public class ImportService {
     private static final int FLUSH_BATCH = 500;
 
     public record ImportResponse(
-            UUID id, UUID accountId, String accountName, String fileName, Instant createdAt,
+            UUID id, UUID accountId, String accountName, String fileName, String importedByEmail, Instant createdAt,
             LocalDate periodFrom, LocalDate periodTo, int totalRows, int imported, int skippedDuplicates,
             int categorizedByRules, int unmatchedExisting) {
     }
 
-    /** Ключ операции для дедупликации: (счёт неявно), дата, сумма, описание. */
     private record Key(LocalDate date, BigDecimal amount, String description) {
     }
 
@@ -50,18 +50,22 @@ public class ImportService {
     private final ImportRepository imports;
     private final TransactionRepository transactions;
     private final RuleService ruleService;
+    private final ChangeLogService changeLog;
+    private final UserRepository users;
     private final EntityManager em;
     private final JdbcTemplate jdbc;
 
     public ImportService(AccountService accountService, AccountRepository accounts, ImportRepository imports,
-                         TransactionRepository transactions, RuleService ruleService, EntityManager em,
-                         JdbcTemplate jdbc) {
+                         TransactionRepository transactions, RuleService ruleService, ChangeLogService changeLog,
+                         UserRepository users, EntityManager em, JdbcTemplate jdbc) {
         this.jdbc = jdbc;
         this.accountService = accountService;
         this.accounts = accounts;
         this.imports = imports;
         this.transactions = transactions;
         this.ruleService = ruleService;
+        this.changeLog = changeLog;
+        this.users = users;
         this.em = em;
     }
 
@@ -83,7 +87,6 @@ public class ImportService {
             throw ApiException.badRequest("VALIDATION_ERROR", "Не удалось прочитать файл");
         }
 
-        // Блокировка счёта: параллельные импорты в один счёт выполняются по очереди.
         AccountEntity account = accountService.findForUpdate(userId, accountId);
 
         CsvParser.Result parsed = CsvParser.parse(data);
@@ -95,7 +98,6 @@ public class ImportService {
         LocalDate from = rows.stream().map(CsvParser.Row::date).min(LocalDate::compareTo).orElseThrow();
         LocalDate to = rows.stream().map(CsvParser.Row::date).max(LocalDate::compareTo).orElseThrow();
 
-        // Дедупликация по количеству: создаётся max(0, N_file - N_db) операций на ключ.
         Map<Key, Integer> inFile = new HashMap<>();
         for (CsvParser.Row row : rows) {
             inFile.merge(new Key(row.date(), row.amount(), row.description()), 1, Integer::sum);
@@ -130,53 +132,61 @@ public class ImportService {
         Instant createdAt = record.getCreatedAt();
         String accountName = account.getName();
 
-        // Массовая вставка через JDBC: быстрее, чем персист 50 000 сущностей (NFR-003).
         em.clear();
         jdbc.batchUpdate("""
-                insert into transactions (id, user_id, account_id, import_id, booked_on, amount, description)
-                values (?, ?, ?, ?, ?, ?, ?)""", toInsert, FLUSH_BATCH, (ps, row) -> {
+                insert into transactions (id, account_id, import_id, booked_on, amount, description)
+                values (?, ?, ?, ?, ?, ?)""", toInsert, FLUSH_BATCH, (ps, row) -> {
             ps.setObject(1, UUID.randomUUID());
-            ps.setObject(2, userId);
-            ps.setObject(3, accountId);
-            ps.setObject(4, importId);
-            ps.setObject(5, row.date());
-            ps.setBigDecimal(6, row.amount());
-            ps.setString(7, row.description());
+            ps.setObject(2, accountId);
+            ps.setObject(3, importId);
+            ps.setObject(4, row.date());
+            ps.setBigDecimal(5, row.amount());
+            ps.setString(6, row.description());
         });
 
-        int categorized = ruleService.applyToImport(userId, importId);
+        int categorized = ruleService.applyToImport(account, userId, importId);
         if (categorized > 0) {
             imports.updateCategorized(importId, categorized);
         }
-        return new ImportResponse(importId, accountId, accountName, record.getFileName(), createdAt, from, to,
-                rows.size(), toInsert.size(), rows.size() - toInsert.size(), categorized, unmatchedExisting);
+        changeLog.record(account, userId, "IMPORT_COMPLETED", "Импортирован файл " + record.getFileName(), importId,
+                toInsert.size());
+        return new ImportResponse(importId, accountId, accountName, record.getFileName(), emailOf(userId), createdAt,
+                from, to, rows.size(), toInsert.size(), rows.size() - toInsert.size(), categorized, unmatchedExisting);
     }
 
     /** IMP-006. */
     @Transactional(readOnly = true)
     public List<ImportResponse> list(UUID userId, UUID accountId) {
         List<ImportEntity> found = accountId == null
-                ? imports.findAllByUser(userId)
-                : imports.findAllByUserAndAccount(userId, accountId);
+                ? imports.findAllAccessible(userId)
+                : imports.findAllAccessibleByAccount(userId, accountId);
         Map<UUID, String> names = accountNames(userId);
         return found.stream().map(i -> toResponse(i, names.get(i.getAccountId()))).toList();
     }
 
     @Transactional(readOnly = true)
     public ImportResponse get(UUID userId, UUID id) {
-        ImportEntity found = imports.findByIdAndUserId(id, userId).orElseThrow(ApiException::notFound);
+        ImportEntity found = imports.findAccessible(id, userId).orElseThrow(ApiException::notFound);
         return toResponse(found, accountNames(userId).get(found.getAccountId()));
     }
 
     private Map<UUID, String> accountNames(UUID userId) {
-        return accounts.findByUserId(userId).stream()
+        return accounts.findAccessible(userId).stream()
                 .collect(Collectors.toMap(AccountEntity::getId, AccountEntity::getName));
     }
 
-    private static ImportResponse toResponse(ImportEntity i, String accountName) {
-        return new ImportResponse(i.getId(), i.getAccountId(), accountName, i.getFileName(), i.getCreatedAt(),
+    private ImportResponse toResponse(ImportEntity i, String accountName) {
+        return new ImportResponse(i.getId(), i.getAccountId(), accountName, i.getFileName(),
+                emailOf(i.getCreatedByUserId()), i.getCreatedAt(),
                 i.getPeriodFrom(), i.getPeriodTo(), i.getTotalRows(), i.getImported(), i.getSkippedDuplicates(),
                 i.getCategorizedByRules(), i.getUnmatchedExisting());
+    }
+
+    private String emailOf(UUID userId) {
+        if (userId == null) {
+            return "";
+        }
+        return users.findById(userId).map(u -> u.getEmail()).orElse("");
     }
 
     private static String fileName(MultipartFile file) {

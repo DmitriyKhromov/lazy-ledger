@@ -15,7 +15,10 @@ const rules = [
 
 describe('UI-003: правила', () => {
   it('показывает упорядоченный список правил', async () => {
-    mockApi({ 'GET /api/rules': { body: rules }, 'GET /api/categories': { body: categories } });
+    mockApi({
+      'GET /api/rules': { body: rules },
+      'GET /api/categories': { body: categories },
+    });
     renderApp(<RulesTab />);
 
     await screen.findByText('кофе');
@@ -39,7 +42,10 @@ describe('UI-003: правила', () => {
   });
 
   it('первую строку нельзя поднять выше, последнюю опустить ниже', async () => {
-    mockApi({ 'GET /api/rules': { body: rules }, 'GET /api/categories': { body: categories } });
+    mockApi({
+      'GET /api/rules': { body: rules },
+      'GET /api/categories': { body: categories },
+    });
     renderApp(<RulesTab />);
 
     expect(await screen.findByRole('button', { name: 'Выше: кофе' })).toBeDisabled();
@@ -75,5 +81,34 @@ describe('UI-003: правила', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Применить к неразнесённым операциям' }));
 
     expect(await screen.findByText('Разнесено операций: 4')).toBeInTheDocument();
+  });
+
+  it('контур общего счёта: создание и применение уходят с accountId', async () => {
+    const api = mockApi({
+      'GET /api/rules': { body: rules },
+      'GET /api/categories': { body: categories },
+      'POST /api/rules': {
+        status: 201,
+        body: { id: 'r3', pattern: 'такси', categoryId: 'c2', categoryName: 'Еда', position: 3, accountId: 's1' },
+      },
+      'POST /api/rules/apply': { body: { categorized: 2 } },
+    });
+    renderApp(<RulesTab accountId="s1" />);
+
+    await screen.findByText('кофе');
+    expect(api.find('GET', '/api/rules')[0].query.get('accountId')).toBe('s1');
+    expect(api.find('GET', '/api/categories')[0].query.get('accountId')).toBe('s1');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Создать правило' }));
+    await userEvent.type(screen.getByLabelText('Подстрока в описании'), 'такси');
+    await userEvent.click(screen.getByRole('combobox', { name: 'Категория' }));
+    await userEvent.click(await screen.findByRole('option', { name: /Еда/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+    await screen.findByText('Правило создано');
+    expect(api.find('POST', '/api/rules')[0].body).toEqual({ pattern: 'такси', categoryId: 'c2', accountId: 's1' });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Применить к неразнесённым операциям' }));
+    expect(await screen.findByText('Разнесено операций: 2')).toBeInTheDocument();
+    expect(api.find('POST', '/api/rules/apply')[0].body).toEqual({ accountId: 's1' });
   });
 });

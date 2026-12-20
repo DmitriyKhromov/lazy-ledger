@@ -17,8 +17,11 @@ public class RuleEntity {
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
-    @Column(name = "user_id", nullable = false, updatable = false)
+    @Column(name = "user_id", updatable = false)
     private UUID userId;
+
+    @Column(name = "account_id", updatable = false)
+    private UUID accountId;
 
     @Column(nullable = false, length = 200)
     private String pattern;
@@ -35,8 +38,9 @@ public class RuleEntity {
     protected RuleEntity() {
     }
 
-    public RuleEntity(UUID userId, String pattern, UUID categoryId, int position) {
+    public RuleEntity(UUID userId, UUID accountId, String pattern, UUID categoryId, int position) {
         this.userId = userId;
+        this.accountId = accountId;
         this.pattern = pattern;
         this.categoryId = categoryId;
         this.position = position;
@@ -44,6 +48,14 @@ public class RuleEntity {
 
     public UUID getId() {
         return id;
+    }
+
+    public UUID getUserId() {
+        return userId;
+    }
+
+    public UUID getAccountId() {
+        return accountId;
     }
 
     public String getPattern() {

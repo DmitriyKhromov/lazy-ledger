@@ -18,6 +18,7 @@ class AccountApiTest extends IntegrationTestBase {
         post(user.token(), "/api/accounts", body("name", "  Тинькофф  "))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.name").value("Тинькофф"))
+                .andExpect(jsonPath("$.kind").value("PERSONAL"))
                 .andExpect(jsonPath("$.transactionCount").value(0));
     }
 

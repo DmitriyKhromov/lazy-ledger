@@ -220,4 +220,48 @@ class OpenApiContractTest extends IntegrationTestBase {
         conforms(Request.Method.DELETE, "/api/budgets/2026-09/" + food, delete(t, "/api/budgets/2026-09/" + food));
         conforms(Request.Method.DELETE, "/api/budgets/2026-09/" + food, delete(t, "/api/budgets/2026-09/" + food));
     }
+
+    @Test
+    @DisplayName("Контракт: общий счёт, приглашения и журнал")
+    void sharedAccountsInvitationsAndLog() throws Exception {
+        var owner = newUser();
+        var partner = newUser();
+        String t = owner.token();
+        var shared = conforms(Request.Method.POST, "/api/accounts",
+                post(t, "/api/accounts", body("name", "Семья", "kind", "SHARED")));
+        String accountId = read(shared, "$.id");
+        checkGet(owner, "/api/accounts/" + accountId);
+        checkGet(owner, "/api/categories?accountId=" + accountId);
+        checkGet(owner, "/api/rules?accountId=" + accountId);
+        checkGet(owner, "/api/budgets/2026-09?accountId=" + accountId);
+        checkGet(owner, "/api/reports/monthly?month=2026-09&accountId=" + accountId);
+
+        var invitation = conforms(Request.Method.POST, "/api/accounts/" + accountId + "/invitations",
+                post(t, "/api/accounts/" + accountId + "/invitations", body("email", partner.email())));
+        String invitationId = read(invitation, "$.id");
+        checkGet(partner, "/api/invitations");
+        conforms(Request.Method.POST, "/api/accounts/" + accountId + "/invitations",
+                post(t, "/api/accounts/" + accountId + "/invitations", body("email", "nobody@example.com")));
+        conforms(Request.Method.POST, "/api/invitations/" + invitationId + "/accept",
+                post(partner.token(), "/api/invitations/" + invitationId + "/accept", body()));
+        checkGet(partner, "/api/accounts/" + accountId);
+        checkGet(partner, "/api/accounts/" + accountId + "/changes");
+        conforms(Request.Method.POST, "/api/accounts/" + accountId + "/changes/read",
+                post(partner.token(), "/api/accounts/" + accountId + "/changes/read", body()));
+        conforms(Request.Method.POST, "/api/accounts/" + accountId + "/leave",
+                post(partner.token(), "/api/accounts/" + accountId + "/leave", body()));
+        conforms(Request.Method.POST, "/api/accounts/" + accountId + "/leave",
+                post(t, "/api/accounts/" + accountId + "/leave", body()));
+
+        var again = conforms(Request.Method.POST, "/api/accounts/" + accountId + "/invitations",
+                post(t, "/api/accounts/" + accountId + "/invitations", body("email", partner.email())));
+        String againId = read(again, "$.id");
+        conforms(Request.Method.DELETE, "/api/accounts/" + accountId + "/invitations/" + againId,
+                delete(t, "/api/accounts/" + accountId + "/invitations/" + againId));
+        var third = conforms(Request.Method.POST, "/api/accounts/" + accountId + "/invitations",
+                post(t, "/api/accounts/" + accountId + "/invitations", body("email", partner.email())));
+        String thirdId = read(third, "$.id");
+        conforms(Request.Method.POST, "/api/invitations/" + thirdId + "/decline",
+                post(partner.token(), "/api/invitations/" + thirdId + "/decline", body()));
+    }
 }

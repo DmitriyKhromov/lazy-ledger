@@ -20,6 +20,7 @@ class SchemaMigrationTest extends IntegrationTestBase {
                 String.class);
 
         assertThat(tables).containsExactly(
+                "account_change_reads", "account_changes", "account_invitations", "account_members",
                 "accounts", "budgets", "categories", "category_rules",
                 "imports", "transactions", "transfers", "users");
     }

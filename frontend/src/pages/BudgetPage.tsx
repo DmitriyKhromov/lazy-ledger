@@ -24,6 +24,7 @@ import { useState } from 'react';
 import { api, type Schemas } from '../api/client';
 import { errorMessage, unwrap } from '../api/http';
 import { LoadStatus, MonthSwitcher, Money, PageHeader } from '../components/common';
+import ContourSwitcher from '../components/ContourSwitcher';
 import { useNotify } from '../components/Notify';
 import { currentMonth, formatPercent } from '../format';
 import { useLoad } from '../hooks';
@@ -70,8 +71,23 @@ function AmountEditor({ item, onSave }: { item: BudgetItem; onSave: (amount: str
 export default function BudgetPage() {
   const notify = useNotify();
   const [month, setMonth] = useState(currentMonth());
-  const budget = useLoad(() => unwrap(api.GET('/budgets/{month}', { params: { path: { month } } })), [month]);
-  const categories = useLoad(() => unwrap(api.GET('/categories', { params: { query: { type: 'EXPENSE' } } })), []);
+  const [accountId, setAccountId] = useState('');
+  const budget = useLoad(
+    () =>
+      unwrap(
+        api.GET('/budgets/{month}', {
+          params: { path: { month }, query: { accountId: accountId || undefined } },
+        }),
+      ),
+    [month, accountId],
+  );
+  const categories = useLoad(
+    () =>
+      unwrap(
+        api.GET('/categories', { params: { query: { type: 'EXPENSE', accountId: accountId || undefined } } }),
+      ),
+    [accountId],
+  );
   const [newCategory, setNewCategory] = useState('');
   const [newAmount, setNewAmount] = useState('');
   const [addError, setAddError] = useState<string | null>(null);
@@ -112,6 +128,7 @@ export default function BudgetPage() {
   return (
     <>
       <PageHeader title="Бюджет">
+        <ContourSwitcher value={accountId} onChange={setAccountId} />
         <MonthSwitcher month={month} onChange={setMonth} />
       </PageHeader>
       <LoadStatus state={budget} />

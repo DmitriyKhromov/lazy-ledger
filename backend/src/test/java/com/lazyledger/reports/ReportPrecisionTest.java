@@ -16,9 +16,9 @@ class ReportPrecisionTest extends IntegrationTestBase {
         UUID account = createAccount(user, "Карта");
         UUID imp = insertImport(user, account, 1000);
         jdbc.update("""
-                insert into transactions (user_id, account_id, import_id, booked_on, amount, description)
-                select ?, ?, ?, date '2026-09-15', -0.10, 'Мелочь ' || g from generate_series(1, 1000) g""",
-                user.id(), account, imp);
+                insert into transactions (account_id, import_id, booked_on, amount, description)
+                select ?, ?, date '2026-09-15', -0.10, 'Мелочь ' || g from generate_series(1, 1000) g""",
+                account, imp);
 
         get(user.token(), "/api/reports/monthly?month=2026-09")
                 .andExpect(jsonPath("$.expense").value("100.00"))

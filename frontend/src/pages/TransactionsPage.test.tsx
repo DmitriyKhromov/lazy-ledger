@@ -5,8 +5,28 @@ import { mockApi, norm, problem, renderApp, tx, txPage } from '../test/utils';
 import TransactionsPage from './TransactionsPage';
 
 const accounts = [
-  { id: 'a1', name: 'Карта', transactionCount: 3, createdAt: '2026-01-01T00:00:00Z' },
-  { id: 'a2', name: 'Наличные', transactionCount: 1, createdAt: '2026-01-02T00:00:00Z' },
+  {
+    id: 'a1',
+    name: 'Карта',
+    kind: 'PERSONAL',
+    transactionCount: 3,
+    ownerEmails: ['a@example.com'],
+    partnerEmail: null,
+    unreadChangeCount: 0,
+    pendingInvitation: null,
+    createdAt: '2026-01-01T00:00:00Z',
+  },
+  {
+    id: 'a2',
+    name: 'Наличные',
+    kind: 'PERSONAL',
+    transactionCount: 1,
+    ownerEmails: ['a@example.com'],
+    partnerEmail: null,
+    unreadChangeCount: 0,
+    pendingInvitation: null,
+    createdAt: '2026-01-02T00:00:00Z',
+  },
 ];
 const categories = [
   { id: 'c1', name: 'Зарплата', type: 'INCOME' },
@@ -199,6 +219,53 @@ describe('UI-005: операции', () => {
       outgoingTransactionId: 't1',
       incomingTransactionId: 't2',
     });
+  });
+
+  it('операции общего счёта нельзя отметить как перевод', async () => {
+    const shared = {
+      id: 's1',
+      name: 'Семья',
+      kind: 'SHARED',
+      transactionCount: 2,
+      ownerEmails: ['a@example.com', 'partner@example.com'],
+      partnerEmail: 'partner@example.com',
+      unreadChangeCount: 0,
+      pendingInvitation: null,
+      createdAt: '2026-01-03T00:00:00Z',
+    };
+    mockApi({
+      'GET /api/accounts': { body: [...accounts, shared] },
+      'GET /api/categories': { body: categories },
+      'GET /api/transactions': {
+        body: txPage([
+          tx({ id: 't1', description: 'Общий расход', amount: '-500.00', accountId: 's1', accountName: 'Семья' }),
+          tx({ id: 't2', description: 'Личный доход', amount: '500.00' }),
+        ]),
+      },
+    });
+    renderApp(<TransactionsPage />);
+    await screen.findByText('Общий расход');
+
+    await userEvent.click(screen.getByRole('combobox', { name: 'Счёт' }));
+    expect(await screen.findByRole('option', { name: 'Семья (общий)' })).toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Выбрать: Общий расход' }));
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Выбрать: Личный доход' }));
+    expect(screen.getByRole('button', { name: 'Отметить как перевод' })).toBeDisabled();
+  });
+
+  it('после выхода общий счёт пропадает из фильтра', async () => {
+    mockApi({
+      ...base,
+      'GET /api/transactions': { body: txPage([tx()]) },
+    });
+    renderApp(<TransactionsPage />);
+    await screen.findByText('Кофе');
+
+    await userEvent.click(screen.getByRole('combobox', { name: 'Счёт' }));
+    expect(await screen.findByRole('option', { name: 'Карта' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Семья (общий)' })).not.toBeInTheDocument();
   });
 
   it('«Найти переводы»: диалог предложений, «Подтвердить» создаёт перевод', async () => {
